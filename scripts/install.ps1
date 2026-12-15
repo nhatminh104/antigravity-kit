@@ -34,7 +34,11 @@ function Step($msg) { Write-Host ("{0} {1}" -f $(if ($Apply) { '[do] ' } else { 
 function Write-Utf8($path, $text) { if ($Apply) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null; [IO.File]::WriteAllText($path, $text, $utf8) } }
 function Read-Json($path) { if ((Test-Path $path) -and (Get-Content $path -Raw).Trim()) { Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null } }
 
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'Node.js is required for the guard hook (node not found in PATH). Install it, then re-run.' }
+$nodeCmd = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $nodeCmd) { throw 'Node.js is required for the guard hook (node not found in PATH). Install it, then re-run.' }
+# Absolute path, so a node.exe planted in a workspace can never be picked up by the hook.
+$nodeExe = $nodeCmd.Source
+if ($nodeExe -match '"') { throw "Unexpected node path: $nodeExe" }
 
 if ($Apply) {
   $manifest.backup = & "$PSScriptRoot\backup.ps1" -Label 'pre-install'
@@ -80,9 +84,21 @@ if ($LinkSkillsForIde -and (Test-Path "$h\.agents\skills")) {
 # 4. Guard hook: scripts to ~/.gemini/agsetup, entry merged into hooks.json (other hooks kept)
 foreach ($f in 'guard.js', 'guard.cmd') {
   Step "hook   $f -> $home2\$f"
-  if ($Apply) { New-Item -ItemType Directory -Force $home2 | Out-Null; Copy-Item "$repo\hooks\$f" "$home2\$f" -Force }
+  if ($Apply) {
+    New-Item -ItemType Directory -Force $home2 | Out-Null
+    $dst = "$home2\$f"
+    if (Test-Path $dst) { Set-ItemProperty $dst IsReadOnly $false }
+    $text = [IO.File]::ReadAllText("$repo\hooks\$f")
+    if ($f -eq 'guard.cmd') {
+      if (-not $text.Contains('set "AGSETUP_NODE=node"')) { throw 'guard.cmd template changed: node placeholder not found' }
+      $text = $text.Replace('set "AGSETUP_NODE=node"', "set `"AGSETUP_NODE=$nodeExe`"").Replace("`r`n", "`n").Replace("`n", "`r`n")
+    }
+    [IO.File]::WriteAllText($dst, $text, $utf8)
+    Set-ItemProperty $dst IsReadOnly $true
+  }
   $manifest.files += "$home2\$f"
 }
+Step "hook   node = $nodeExe (absolute path written into guard.cmd; hook files set read-only)"
 $matcher = 'run_command|write_file|edit_file|replace_file_content|write_to_file|multi_replace_file_content'
 if ($GuardReads) { $matcher += '|read_file|view_file' }
 Step "hooks.json: guard matcher = $matcher"

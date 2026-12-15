@@ -21,7 +21,7 @@ foreach ($j in $m.junctions) {
 foreach ($d in $m.dirs) {
   if (Test-Path "$d\.agsetup") { Step "remove $d"; if ($Apply) { Remove-Item $d -Recurse -Force } }
 }
-foreach ($f in $m.files) { if (Test-Path $f) { Step "remove $f"; if ($Apply) { Remove-Item $f -Force } } }
+foreach ($f in $m.files) { if (Test-Path $f) { Step "remove $f"; if ($Apply) { Set-ItemProperty $f IsReadOnly $false; Remove-Item $f -Force } } }
 
 $hooksPath = "$h\.gemini\config\hooks.json"
 if (Test-Path $hooksPath) {

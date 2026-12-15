@@ -1,13 +1,14 @@
 {
-  "$comment": "Merged into ~/.gemini/antigravity-cli/settings.json by scripts/install.ps1. Existing keys you set (model, trustedWorkspaces, ...) are kept. {{HOME}} = your profile path without drive letter, forward slashes (Antigravity normalizes paths that way). Schema: https://antigravity.google/schemas/v1/settings.json",
+  "$comment": "Merged into ~/.gemini/antigravity-cli/settings.json by scripts/install.ps1. Existing keys you set (model, trustedWorkspaces, ...) are kept. {{HOME}} = your profile path without drive letter, forward slashes (Antigravity normalizes paths that way). Allow rules only cover read-only commands with whitelisted flags; anything that runs repository code (npm run, tests, builds) still asks. Schema: https://antigravity.google/schemas/v1/settings.json",
   "toolPermission": "request-review",
   "allowNonWorkspaceAccess": false,
   "permissions": {
     "allow": [
-      "command(regex:git (status|diff|log|show|branch|remote -v|rev-parse|ls-files|blame)( [^;&|<>`$()]*)?)",
-      "command(regex:(npm|pnpm|yarn|bun) (run )?(test|lint|typecheck|check|build|format)( [^;&|<>`$()]*)?)",
+      "command(regex:git (status|diff|log|show|ls-files|blame)( (--stat|--cached|--staged|--short|--oneline|--name-only|--name-status|--no-color|-n [0-9]+|-[0-9]+|[A-Za-z0-9_./\\\\~^:][A-Za-z0-9_./\\\\~^:-]*))*)",
+      "command(regex:git branch( (--show-current|--list|-a|-r|-v|-vv))?)",
+      "command(regex:git remote -v)",
       "command(regex:(node|npm|npx|pnpm|python|py|git|agy) --version)",
-      "command(regex:(dir|ls|Get-ChildItem|pwd|Get-Location)( [^;&|<>`$()]*)?)"
+      "command(regex:(dir|ls|Get-ChildItem|pwd|Get-Location)( [A-Za-z0-9_./\\\\:-]+)*)"
     ],
     "deny": [
       "read_file({{HOME}}/.ssh)",

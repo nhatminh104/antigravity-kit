@@ -33,6 +33,10 @@ $cases = @(
   ,@('write_file',  'D:/proj/.agents/mcp_config.json', 'force_ask')
   ,@('read_file',   'C:/Users/me/.gemini/config/hooks.json', '')
   ,@('write_file',  'D:/proj/src/app.ts', '')
+  ,@('write_file',  'C:/Users/me/.gemini/agsetup/guard.js', 'deny')
+  ,@('run_command', 'Remove-Item $env:USERPROFILE\.gemini\agsetup\guard.cmd', 'deny')
+  ,@('run_command', 'echo {} > C:\Users\me\.gemini\agsetup\guard.js', 'deny')
+  ,@('read_file',   'C:/Users/me/.gemini/agsetup/guard.log', '')
 )
 $fail = 0
 foreach ($c in $cases) {

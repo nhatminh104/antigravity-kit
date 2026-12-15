@@ -13,7 +13,9 @@ const LOG = path.join(__dirname, 'guard.log');
 const SECRET = String.raw`(\.ssh[\\/]+|id_rsa|id_ed25519|id_ecdsa|\.aws[\\/]+credentials|\.config[\\/]+gh[\\/]+hosts|mcp_oauth_tokens\.json|\\Login Data|\\Cookies\b|\.git-credentials|\.npmrc|\.pypirc)`;
 const DOTENV = String.raw`(^|[\\/\s"'=])\.env(\.(?!example|sample|template|dist)[\w.-]+)?($|[\s"'\\/;|])`;
 // Agent configuration: the favourite persistence spot (Mindgard, 2025).
-const AGENTCFG = String.raw`(\.gemini[\\/]+config|mcp_config\.json|hooks\.json|antigravity-cli[\\/]+settings\.json|\.agents?[\\/]+(skills|rules|plugins|workflows)|[\\/]AGENTS\.md|[\\/]GEMINI\.md)`;
+const AGENTCFG = String.raw`(\.gemini[\\/]+config|\.gemini[\\/]+agsetup|mcp_config\.json|hooks\.json|antigravity-cli[\\/]+settings\.json|\.agents?[\\/]+(skills|rules|plugins|workflows)|[\\/]AGENTS\.md|[\\/]GEMINI\.md)`;
+// The guard's own files: an agent must never be able to switch the guard off.
+const SELF = String.raw`\.gemini[\\/]+agsetup`;
 const READERS = String.raw`\b(cat|type|more|less|head|tail|gc|Get-Content|Select-String|sls|findstr|copy|cp|Copy-Item|scp|curl|base64|certutil)\b[^\n]*`;
 const re = (s) => new RegExp(s, 'i');
 
@@ -26,6 +28,7 @@ const DENY_CMD = [
   ['wipe of a drive root or home folder', re(String.raw`(\brm\s+-[a-z]*r[a-z]*f?[a-z]*\s+(/|~|\$HOME|\*|[A-Z]:[\\/]?)(\s|$)|Remove-Item\b[^\n]*-Recurse[^\n]*\s(([A-Z]:[\\/]?)|~|\$env:USERPROFILE|\$HOME)(\s|$|")|\b(rd|rmdir)\s+/s[^\n]*\s[A-Z]:\\?(\s|$))`)],
   ['disk / boot / shadow-copy tampering', re(String.raw`(\bformat(\.com)?\s+[A-Z]:|\bdiskpart\b|\bbcdedit\b|vssadmin\s+delete|wbadmin\s+delete|cipher\s+/w|Clear-Disk|Format-Volume)`)],
   ['reading credential files', re(READERS + SECRET)],
+  ['tampering with the guard hook', re(String.raw`(Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|Remove-Item|Rename-Item|New-Item|Clear-Content|\bdel\b|\berase\b|\brm\b|\bcp\b|\bmv\b|\bcopy\b|\bmove\b|\bren\b|\battrib\b|\bicacls\b|>>?)[^\n]*` + SELF)],
   ['turning off Defender / firewall', re(String.raw`(Set-MpPreference[^\n]*-Disable|Add-MpPreference[^\n]*-Exclusion|netsh\s+advfirewall\s+set[^\n]*off)`)],
 ];
 const ASK_CMD = [
@@ -50,6 +53,7 @@ function decide(input) {
   } else if (FILE_TOOLS.test(tool)) {
     const s = JSON.stringify(args);
     if (re(SECRET).test(s)) return ['deny', `credential file via ${tool}`, s];
+    if (!READ_TOOLS.test(tool) && re(SELF).test(s)) return ['deny', `guard hook edit via ${tool}`, s];
     if (re(DOTENV).test(s)) return ['force_ask', `.env file via ${tool}`, s];
     if (!READ_TOOLS.test(tool) && re(AGENTCFG).test(s)) return ['force_ask', `agent configuration edit via ${tool}`, s];
   }

@@ -9,8 +9,8 @@ Bộ cấu hình cho Google Antigravity (IDE + App + CLI `agy`): **an toàn trư
 | `rules/global/` | `core.md` (giao tiếp gọn, chống thử-sai, an toàn) + `ponytail.md` (lazy senior dev, vendored) | `~/.gemini/config/rules/agsetup-*.md` |
 | `skills/ponytail/` | `ponytail-review`, `ponytail-audit`, `ponytail-debt` (đã audit, ghim commit) | `~/.gemini/config/skills/` |
 | `skills/custom/` | `vet-extension`: quy trình audit skill/plugin/MCP trước khi cài | `~/.gemini/config/skills/` |
-| `hooks/` | `guard.js` (Node, không dependency) chặn lệnh nguy hiểm, 31 test | `~/.gemini/agsetup/` + `~/.gemini/config/hooks.json` |
-| `settings/` | Quyền và deny-list cho CLI | gộp vào `~/.gemini/antigravity-cli/settings.json` |
+| `hooks/` | `guard.js` (Node, không dependency) chặn lệnh nguy hiểm, 35 test | `~/.gemini/agsetup/` + `~/.gemini/config/hooks.json` |
+| `settings/` | Quyền và deny-list cho CLI, kèm test allowlist | gộp vào `~/.gemini/antigravity-cli/settings.json` |
 | `mcp/` | Hướng dẫn và template MCP theo dự án | thủ công, theo dự án |
 | `templates/project/` | `AGENTS.md`, rule `glob`, `mcp_config.json` rỗng | chép vào dự án mới |
 | `scripts/` | `install`, `uninstall`, `backup`, `audit`, `measure` | — |
@@ -25,7 +25,8 @@ Cần: Windows, Node.js 18+. Hook dùng Node vì khởi động nhanh hơn Power
 
 ```powershell
 cd D:\antigravity-setup
-powershell -ExecutionPolicy Bypass -File .\hooks\test-guard.ps1          # 1. test hook
+powershell -ExecutionPolicy Bypass -File .\hooks\test-guard.ps1          # 1a. test hook (35 case)
+powershell -ExecutionPolicy Bypass -File .\settings\test-allowlist.ps1   # 1b. test allowlist (30 case)
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -LinkSkillsForIde          # 2. xem trước (không ghi)
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -LinkSkillsForIde -Apply   # 3. cài (tự backup trước)
 ```
