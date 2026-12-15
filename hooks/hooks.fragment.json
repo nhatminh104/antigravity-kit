@@ -1,0 +1,16 @@
+{
+  "agsetup-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "{{MATCHER}}",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{AGSETUP_HOME}}/guard.cmd",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

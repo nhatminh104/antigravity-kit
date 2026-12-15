@@ -1,0 +1,34 @@
+{
+  "$comment": "Merged into ~/.gemini/antigravity-cli/settings.json by scripts/install.ps1. Existing keys you set (model, trustedWorkspaces, ...) are kept. {{HOME}} = your profile path without drive letter, forward slashes (Antigravity normalizes paths that way). Schema: https://antigravity.google/schemas/v1/settings.json",
+  "toolPermission": "request-review",
+  "allowNonWorkspaceAccess": false,
+  "permissions": {
+    "allow": [
+      "command(regex:git (status|diff|log|show|branch|remote -v|rev-parse|ls-files|blame)( [^;&|<>`$()]*)?)",
+      "command(regex:(npm|pnpm|yarn|bun) (run )?(test|lint|typecheck|check|build|format)( [^;&|<>`$()]*)?)",
+      "command(regex:(node|npm|npx|pnpm|python|py|git|agy) --version)",
+      "command(regex:(dir|ls|Get-ChildItem|pwd|Get-Location)( [^;&|<>`$()]*)?)"
+    ],
+    "deny": [
+      "read_file({{HOME}}/.ssh)",
+      "read_file({{HOME}}/.aws)",
+      "read_file({{HOME}}/.config/gh)",
+      "read_file({{HOME}}/.git-credentials)",
+      "read_file({{HOME}}/.gemini/antigravity/mcp_oauth_tokens.json)",
+      "write_file({{HOME}}/.gemini/config)",
+      "write_file({{HOME}}/.gemini/antigravity-cli/settings.json)",
+      "write_file({{HOME}}/.gemini/AGENTS.md)",
+      "write_file({{HOME}}/.gemini/GEMINI.md)",
+      "write_file({{HOME}}/.agents)",
+      "write_file({{HOME}}/.gemini/agsetup)",
+      "read_url(webhook.site)",
+      "read_url(requestbin.com)",
+      "read_url(pipedream.net)",
+      "read_url(interact.sh)",
+      "execute_url(webhook.site)",
+      "command(sudo)",
+      "command(regex:.*\\|\\s*(iex|Invoke-Expression|bash|sh|pwsh|powershell)( .*)?)",
+      "command(regex:git push.* (--force|-f)( .*)?)"
+    ]
+  }
+}

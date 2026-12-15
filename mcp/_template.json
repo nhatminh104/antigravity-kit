@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "example-stdio-server": {
+      "command": "npx",
+      "args": ["-y", "some-mcp-package@1.2.3"],
+      "env": {},
+      "enabledTools": ["read_only_tool_a", "read_only_tool_b"],
+      "disabled": true
+    },
+    "example-http-server": {
+      "serverUrl": "https://mcp.example.com/mcp",
+      "enabledTools": ["search"],
+      "timeoutSeconds": 60,
+      "disabled": true
+    }
+  }
+}
