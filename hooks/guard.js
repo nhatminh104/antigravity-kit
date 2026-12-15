@@ -97,12 +97,12 @@ function pathsIn(v, out = []) {
 const HOME = require('os').homedir();
 const GUARD_DIRS = [__dirname, path.join(HOME, '.gemini', 'agsetup')].map(realish).filter(Boolean);
 const HOOKS_FILE = realish(path.join(HOME, '.gemini', 'config', 'hooks.json'));
-const inside = (p, dir) => p === dir || p.startsWith(dir + path.sep);
+// A drive root resolves to "c:\" (separator already there), so only add one when missing.
+const inside = (p, dir) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
 
 // Commands that change or remove what they point at.
 const MUTATING = /(Remove-Item|\bri\b|\brm\b|\brmdir\b|\brd\b|\bdel\b|\berase\b|Move-Item|\bmi\b|\bmv\b|\bmove\b|Rename-Item|\brni\b|\bren\b|Set-Acl|\bicacls\b|\btakeown\b|\battrib\b|robocopy|Clear-Content|Set-Content|Add-Content|Out-File|Copy-Item|\bcp\b|\bcopy\b|New-Item|>>?)/i;
 
-// Path-like tokens of a command line (quoted strings kept whole).
 // Every non-flag token of a command line (quoted strings kept whole). "-Path:C:\x" keeps its value.
 // Bare names count too: run inside ~/.gemini, "rm -r agsetup" names the guard folder.
 function pathTokens(cmd) {

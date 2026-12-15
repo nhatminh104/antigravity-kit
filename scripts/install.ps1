@@ -28,7 +28,7 @@ $cfg   = "$h\.gemini\config"
 $home2 = "$h\.gemini\agsetup"
 $cliSettings = "$h\.gemini\antigravity-cli\settings.json"
 $utf8  = New-Object Text.UTF8Encoding $false
-$manifest = [ordered]@{ installedAt = (Get-Date).ToString('s'); repo = $repo; files = @(); dirs = @(); junctions = @(); hookKeys = @(); settingsBefore = $null; backup = $null }
+$manifest = [ordered]@{ installedAt = (Get-Date).ToString('s'); repo = $repo; files = @(); dirs = @(); junctions = @(); hookKeys = @(); settingsBefore = $null; kitSettings = $null; backup = $null; originalBackup = $null }
 
 function Step($msg) { Write-Host ("{0} {1}" -f $(if ($Apply) { '[do] ' } else { '[plan]' }), $msg) }
 function Write-Utf8($path, $text) { if ($Apply) { New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null; [IO.File]::WriteAllText($path, $text, $utf8) } }
@@ -132,18 +132,25 @@ foreach ($list in 'allow', 'ask', 'deny') {
 $cur | Add-Member -NotePropertyName permissions -NotePropertyValue $perm -Force
 Write-Utf8 $cliSettings ($cur | ConvertTo-Json -Depth 20)
 
-$prevManifest = "$home2\installed.json"
-if (Test-Path $prevManifest) {
+$manifestPath = "$home2\installed.json"
+$prev = Read-Json $manifestPath
+if ($prev) {
   # Re-install over an existing install: keep the ORIGINAL pre-install settings so uninstall can still restore them.
-  $prev = Get-Content $prevManifest -Raw | ConvertFrom-Json
   $manifest.settingsBefore = $prev.settingsBefore
-  $manifest.backup = $prev.backup
+  $manifest.originalBackup = if ($prev.originalBackup) { $prev.originalBackup } else { $prev.backup }
   # Keep tracking what the earlier install created (e.g. junctions this run skipped because they exist).
   foreach ($k in 'files', 'dirs', 'junctions', 'hookKeys') { $manifest[$k] = @(@($prev.$k) + @($manifest[$k]) | Where-Object { $_ } | Select-Object -Unique) }
   Step 'existing install found: keeping its original pre-install settings for uninstall'
-}  # first install: settingsBefore was captured above, before any change
+} else { $manifest.originalBackup = $manifest.backup }
+
+# What the kit itself set, so uninstall removes only that and keeps rules or values you add later.
+$orig = if ($manifest.settingsBefore) { $manifest.settingsBefore | ConvertFrom-Json } else { [pscustomobject]@{} }
+$kit = [ordered]@{ toolPermission = $want.toolPermission; allowNonWorkspaceAccess = $want.allowNonWorkspaceAccess; permissions = [ordered]@{} }
+if ($EnableSandbox -or ($prev -and $prev.kitSettings -and $prev.kitSettings.PSObject.Properties['enableTerminalSandbox'])) { $kit.enableTerminalSandbox = $true }
+foreach ($list in 'allow', 'ask', 'deny') { $kit.permissions[$list] = @($want.permissions.$list | Where-Object { @($orig.permissions.$list) -notcontains $_ }) }
+$manifest.kitSettings = $kit
 if ($Apply) {
-  Write-Utf8 "$home2\installed.json" ($manifest | ConvertTo-Json -Depth 10)
+  Write-Utf8 $manifestPath ($manifest | ConvertTo-Json -Depth 10)
   Write-Host "`nDone. Restart Antigravity IDE/App and any running agy session. Undo: .\scripts\uninstall.ps1"
 } else {
   Write-Host "`nDry run only. Nothing changed. Re-run with -Apply to install."

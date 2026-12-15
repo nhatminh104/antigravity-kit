@@ -6,7 +6,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-339933)
-![Tests](https://img.shields.io/badge/tests-162%20cases-brightgreen)
+![Tests](https://img.shields.io/badge/tests-167%20cases-brightgreen)
 
 ---
 
@@ -130,7 +130,8 @@ antigravity-kit/
 
 - Hook của người dùng hoạt động theo cơ chế *fail-open*: nếu Node bị gỡ, hook lỗi hoặc vượt thời gian chờ, lệnh vẫn được thực thi.
 - Guard dựa trên so khớp mẫu, nên có thể bị vượt qua bằng cách viết lệnh khác đi (ghép chuỗi, biến môi trường, script trung gian).
-- Agent chạy dưới tài khoản Windows của người dùng, vì vậy thuộc tính chỉ-đọc hay ACL không phải rào chắn tuyệt đối.
+- Agent chạy dưới tài khoản Windows của người dùng, vì vậy thuộc tính chỉ-đọc không phải rào chắn tuyệt đối. Bộ kit không dùng ACL hay quyền admin và không chạm vào file hệ thống.
+- `uninstall.ps1` chỉ gỡ những quy tắc và giá trị do bộ kit đặt; quy tắc quyền bạn tự thêm sau khi cài, hoặc giá trị bạn tự đổi, được giữ nguyên.
 - Một số chi tiết chưa được tài liệu chính thức xác nhận; xem [docs/PHAN-TICH.md](docs/PHAN-TICH.md#4-những-điều-chưa-xác-nhận-được).
 
 Guard là lưới an toàn, không thay thế việc đọc kỹ lệnh trước khi duyệt.
