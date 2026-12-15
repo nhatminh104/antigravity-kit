@@ -58,7 +58,7 @@ const ASK_CMD = [
   // git config is read-only only when the first action after "config" (and scope flags) is a get/list/show.
   ['changes git config or git hooks', {
     test: (c) =>
-      re(String.raw`(^|[^\w.-])["']?git(\.exe)?["']?\s[^\n]*\bconfig\b(?!\s+((--(global|local|system|worktree)|(--file|-f)\s+\S+)\s+)*(--get(-all|-regexp|-urlmatch)?|--list|-l|--show-origin|--show-scope)(\s+[\w.-]+)?\s*$)`).test(c) ||
+      re(String.raw`(^|[^\w.-])["']?git(\.exe)?["']?\s+((-C\s+\S+|--[\w-]+(=\S+)?|-c\s*\S+|-[pP])\s+)*config\b(?!\s+((--(global|local|system|worktree)|(--file|-f)\s+\S+)\s+)*(--get(-all|-regexp|-urlmatch)?|--list|-l|--show-origin|--show-scope)(\s+[\w.-]+)?\s*$)`).test(c) ||
       GIT_INLINE_CFG.test(c) || GIT_ENV_CFG.test(c) ||
       (GIT_DIR_MENTION.test(c) && !READONLY.test(c)),
   }],
@@ -99,20 +99,35 @@ const inside = (p, dir) => p === dir || p.startsWith(dir + path.sep);
 const MUTATING = /(Remove-Item|\bri\b|\brm\b|\brmdir\b|\brd\b|\bdel\b|\berase\b|Move-Item|\bmi\b|\bmv\b|\bmove\b|Rename-Item|\brni\b|\bren\b|Set-Acl|\bicacls\b|\btakeown\b|\battrib\b|robocopy|Clear-Content|Set-Content|Add-Content|Out-File|Copy-Item|\bcp\b|\bcopy\b|New-Item|>>?)/i;
 
 // Path-like tokens of a command line (quoted strings kept whole).
+// Every non-flag token of a command line (quoted strings kept whole). "-Path:C:\x" keeps its value.
+// Bare names count too: run inside ~/.gemini, "rm -r agsetup" names the guard folder.
 function pathTokens(cmd) {
-  return (cmd.match(/"[^"]*"|'[^']*'|[^\s;|&(){},]+/g) || [])
+  return (cmd.match(/"[^"]*"|'[^']*'|[^\s;|&(){},=]+/g) || [])
     .map((t) => t.replace(/^["']|["']$/g, ''))
-    .filter((t) => /[\\/~*?[]|^\.|^[A-Za-z]:|gemini|\$HOME|USERPROFILE/i.test(t) && !/^-/.test(t))
-    .slice(0, 60);
+    .map((t) => (/^-[\w-]+:./.test(t) ? t.slice(t.indexOf(':') + 1) : t))
+    .filter((t) => t && !/^-/.test(t))
+    .slice(0, 200);
 }
+
+// Expand ~, $HOME, $env:X, ${env:X}, ${X}, $X and %X% from the real environment.
+function expandVars(t) {
+  const env = (name) => { const k = Object.keys(process.env).find((x) => x.toLowerCase() === String(name).toLowerCase()); return k ? process.env[k] : undefined; };
+  return t
+    .replace(/^~(?=[\\/]|$)/, HOME)
+    .replace(/\$\{env:(\w+)\}|\$env:(\w+)|\$\{(\w+)\}|%(\w+)%/gi, (m, a, b, c, d) => env(a || b || c || d) ?? m)
+    .replace(/\$HOME\b/gi, HOME);
+}
+
+// Hard budget for wildcard expansion per decision. Running out means "can't tell": fail closed.
+const BUDGET = { readdirs: 300, entries: 50000, ms: 1500 };
+class BudgetExceeded extends Error {}
+class Unresolved extends Error {}
 
 // Resolve a token to real absolute paths: ~ / $HOME / %USERPROFILE%, provider prefixes (FileSystem::),
 // the command's working directory, and wildcards expanded against the real disk.
-function expandToken(tok, cwd) {
-  let t = tok
-    .replace(/^[\w.]*FileSystem::/i, '')
-    .replace(/^~(?=[\\/]|$)/, HOME)
-    .replace(/\$env:USERPROFILE|\$env:HOME|\$HOME|%USERPROFILE%|%HOMEPATH%/gi, HOME);
+function expandToken(tok, cwd, budget) {
+  const t = expandVars(tok.replace(/^[\w.]*FileSystem::/i, ''));
+  if (/\$|%\w+%/.test(t)) throw new Unresolved('a path uses a variable the guard cannot resolve');
   const abs = path.resolve(cwd, t);
   if (!/[*?[]/.test(abs)) return [abs];
   const parts = abs.split(/[\\/]+/).filter(Boolean);
@@ -123,9 +138,16 @@ function expandToken(tok, cwd) {
       let rx;
       try { rx = new RegExp('^' + seg.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i'); }
       catch { rx = /.*/; }
-      for (const b of bases) { try { for (const e of fs.readdirSync(b)) if (rx.test(e)) next.push(path.join(b, e)); } catch {} }
+      for (const b of bases) {
+        if (++budget.readdirs > BUDGET.readdirs || Date.now() > budget.deadline) throw new BudgetExceeded('wildcard expansion too large');
+        let entries = [];
+        try { entries = fs.readdirSync(b); } catch {}
+        budget.entries += entries.length;
+        if (budget.entries > BUDGET.entries) throw new BudgetExceeded('wildcard expansion too large');
+        for (const e of entries) if (rx.test(e)) next.push(path.join(b, e));
+      }
     } else for (const b of bases) next.push(path.join(b, seg));
-    bases = next.slice(0, 2000);
+    bases = next;
     if (!bases.length) break;
   }
   return bases;
@@ -142,7 +164,17 @@ function decide(input) {
     if (!READONLY.test(cmd)) {
       const cwd = String(args.Cwd || input?.cwd || process.cwd());
       const mut = MUTATING.test(cmd);
-      for (const p of pathTokens(cmd).flatMap((t) => expandToken(t, cwd)).map(realish).filter(Boolean)) {
+      const rcwd = realish(cwd);
+      if (mut && GUARD_DIRS.some((d) => inside(rcwd, d))) return ['deny', 'mutating command run inside the guard folder', cmd];
+      const budget = { readdirs: 0, entries: 0, deadline: Date.now() + BUDGET.ms };
+      let resolved;
+      try { resolved = pathTokens(cmd).flatMap((t) => expandToken(t, cwd, budget)); }
+      catch (e) {
+        if (e instanceof BudgetExceeded) { if (mut) return ['deny', `cannot verify paths (${e.message})`, cmd]; resolved = []; }
+        else if (e instanceof Unresolved) { if (mut) return ['force_ask', e.message, cmd]; resolved = []; }
+        else throw e;
+      }
+      for (const p of resolved.map(realish).filter(Boolean)) {
         if (GUARD_DIRS.some((d) => inside(p, d)) || p === HOOKS_FILE) return ['deny', 'resolves to the guard hook or the global hooks.json', cmd];
         if (mut && (GUARD_DIRS.some((d) => inside(d, p)) || inside(HOOKS_FILE, p))) return ['deny', 'acts on a folder that contains the guard hook', cmd];
       }
