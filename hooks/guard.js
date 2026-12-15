@@ -19,9 +19,9 @@ const AGENTCFG = String.raw`(\.gemini[\\/]+config|\.gemini[\\/]+agsetup|mcp_conf
 const SELF = String.raw`(\.gemini|gemini~\d+)[\\/]+(agsetup|agsetu~\d+)`;
 const HOOKSCFG = String.raw`(\.gemini|gemini~\d+)[\\/]+config[\\/]+(hooks\.json|hooks~\d+\.jso)`;
 // Repo git config/hooks can make "harmless" git commands run programs (core.fsmonitor, core.pager, hooks).
-const GITCFG = String.raw`[\\/]\.git[\\/]+(config\b|hooks[\\/])`;
+const GITCFG = String.raw`(^|[\\/\s"'=])\.git[\\/]+(config\b|hooks([\\/]|\b))`;
 // A command that only prints a file (no pipes, redirects or chaining).
-const READONLY = /^\s*(type|cat|gc|Get-Content|more)\s+[^|;&<>\n`$()]*$/i;
+const READONLY = /^\s*(type|cat|gc|Get-Content|more)\s+[^|;&<>\r\n`$(){}@,]*$/i;
 const READERS = String.raw`\b(cat|type|more|less|head|tail|gc|Get-Content|Select-String|sls|findstr|copy|cp|Copy-Item|scp|curl|base64|certutil)\b[^\n]*`;
 const re = (s) => new RegExp(s, 'i');
 
@@ -34,6 +34,8 @@ const DENY_CMD = [
   ['wipe of a drive root or home folder', re(String.raw`(\brm\s+-[a-z]*r[a-z]*f?[a-z]*\s+(/|~|\$HOME|\*|[A-Z]:[\\/]?)(\s|$)|Remove-Item\b[^\n]*-Recurse[^\n]*\s(([A-Z]:[\\/]?)|~|\$env:USERPROFILE|\$HOME)(\s|$|")|\b(rd|rmdir)\s+/s[^\n]*\s[A-Z]:\\?(\s|$))`)],
   ['disk / boot / shadow-copy tampering', re(String.raw`(\bformat(\.com)?\s+[A-Z]:|\bdiskpart\b|\bbcdedit\b|vssadmin\s+delete|wbadmin\s+delete|cipher\s+/w|Clear-Disk|Format-Volume)`)],
   ['reading credential files', re(READERS + SECRET)],
+  // Defence in depth for self-protection (the SELF check in decide() is the primary rule).
+  ['tampering with the guard hook', re(String.raw`(Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|Remove-Item|Rename-Item|New-Item|Clear-Content|Set-Acl|Set-ItemProperty|\bdel\b|\berase\b|\brm\b|\bcp\b|\bmv\b|\bcopy\b|\bmove\b|\bren\b|\battrib\b|\bicacls\b|\btakeown\b|>>?)[^\n]*` + SELF)],
   ['turning off Defender / firewall', re(String.raw`(Set-MpPreference[^\n]*-Disable|Add-MpPreference[^\n]*-Exclusion|netsh\s+advfirewall\s+set[^\n]*off)`)],
 ];
 const ASK_CMD = [
@@ -43,7 +45,8 @@ const ASK_CMD = [
   ['destructive git command', re(String.raw`\bgit\b[^\n]*\b(reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s+\.|branch\s+-D|push[^\n]*--delete|filter-branch|reflog\s+expire)`)],
   ['recursive delete', re(String.raw`(\brm\s+-[a-z]*r|Remove-Item\b[^\n]*-Recurse|\b(rd|rmdir)\s+/s|\bdel\s+/[a-z/ ]*s)`)],
   ['global package install', re(String.raw`\b(npm|pnpm|yarn)\s+(i|install|add)\b[^\n]*\s(-g|--global)\b|\bpip3?\s+install\b(?![^\n]*(-r\s|--requirement|-e\s|\.))`)],
-  ['changes git config or git hooks', re(String.raw`\bgit\b[^\n]*\bconfig\b(?![^\n]*(--get|--list|\s-l\b|--show))|` + GITCFG)],
+  // git config is read-only only when the first action after "config" (and scope flags) is a get/list/show.
+  ['changes git config or git hooks', re(String.raw`\bgit\b[^\n]*\bconfig\b(?!\s+((--(global|local|system|worktree)|(--file|-f)\s+\S+)\s+)*(--get(-all|-regexp|-urlmatch)?|--list|-l|--show-origin|--show-scope)(\s+[\w.-]+)?\s*$)|\bgit\s+(-c|--config-env)\b|` + GITCFG)],
   ['changes system settings', re(String.raw`(\breg\s+(add|delete)|Set-ItemProperty\s+[^\n]*HK(LM|CU):|\bschtasks\s+/create|Register-ScheduledTask|\bsetx\b|Set-ExecutionPolicy)`)],
 ];
 const FILE_TOOLS = /^(read_file|view_file|write_file|edit_file|replace_file_content|write_to_file|multi_replace_file_content)$/;

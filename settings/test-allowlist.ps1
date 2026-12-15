@@ -15,6 +15,7 @@ $cases = [ordered]@{
   'git status | iex' = $false; 'npm run build' = $false; 'npm test' = $false; 'ls; whoami' = $false
   'ls $(whoami)' = $false; 'ls \\attacker\share' = $false; 'ls //attacker/share' = $false; 'dir \\?\C:\x' = $false
   'Get-ChildItem \\10.0.0.5\c$' = $false; 'git diff \\attacker\x' = $false; 'git log //attacker/x' = $false; 'git show :/x' = $false
+  'ls Microsoft.PowerShell.Core\FileSystem::\\host\share' = $false; 'Get-ChildItem FileSystem::\\host\share' = $false; 'ls a:\\host\share' = $false; 'ls C:\' = $true; 'ls C:' = $true; 'ls src\app' = $true
   'ls ..\other' = $true; 'ls C:\Users' = $true; 'git diff ./src' = $true; 'git -c core.pager=evil log' = $false; 'git push' = $false
 }
 $bad = 0

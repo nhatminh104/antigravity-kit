@@ -8,7 +8,7 @@
       "command(regex:git branch( (--show-current|--list|-a|-r|-v|-vv))?)",
       "command(regex:git remote -v)",
       "command(regex:(node|npm|npx|pnpm|python|py|git|agy) --version)",
-      "command(regex:(dir|ls|Get-ChildItem|pwd|Get-Location)( (-[A-Za-z]+|[A-Za-z0-9_.][A-Za-z0-9_./\\\\:-]*))*)"
+      "command(regex:(dir|ls|Get-ChildItem|pwd|Get-Location)( (-[A-Za-z]+|[A-Za-z]:([\\\\/][A-Za-z0-9_.-][A-Za-z0-9_.\\\\/-]*)?[\\\\/]?|[A-Za-z0-9_.][A-Za-z0-9_.\\\\/-]*))*)"
     ],
     "ask": [
       "write_file(.git/config)",
