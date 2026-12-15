@@ -24,6 +24,9 @@ const GITCFG = String.raw`(^|[\\/\s"'=:(,\x60])\.git[\\/]+((\.[\\/]+|[^\\/\s]+[\
 const GIT_INLINE_CFG = /(^|[^\w.-])["']?git(\.exe)?["']?\s([^\n|;&]*\s)?(-c\s*\S|--config-env\b)/i;
 const GIT_ENV_CFG = /(GIT_CONFIG_(COUNT|KEY_\w*|VALUE_\w*|PARAMETERS|GLOBAL|SYSTEM|NOSYSTEM)|\bGIT_CONFIG\b|\bGIT_DIR\b|\bGIT_EXEC_PATH\b|\bGIT_SSH(_COMMAND)?\b|\bGIT_EXTERNAL_DIFF\b|\bGIT_PAGER\b)/i;
 const GIT_DIR_MENTION = /\.git[\\/]/i;
+// Replace the inside of quotes with spaces, keeping the quote marks: "update config" -> "             ".
+// A quoted command name ("git") is unwrapped first so it is still recognised.
+const unquote = (c) => c.replace(/(["'])(?:[^"']*?[\\/])?(git(\.exe)?)\1/gi, '$2').replace(/"[^"]*"|'[^']*'/g, (m) => m[0] + ' '.repeat(m.length - 2) + m[0]);
 // A command that only prints a file (no pipes, redirects or chaining).
 const READONLY = /^\s*(type|cat|gc|Get-Content|more|dir|ls|gci|Get-ChildItem|Test-Path|Get-Item|gi)(\s+[^|;&<>\r\n`$(){}@,]*)?$/i;
 // Anything under ~/.gemini (Antigravity's own config), also via 8.3 names or a partial wildcard like ".gem*".
@@ -57,10 +60,11 @@ const ASK_CMD = [
   ['global package install', re(String.raw`\b(npm|pnpm|yarn)\s+(i|install|add)\b[^\n]*\s(-g|--global)\b|\bpip3?\s+install\b(?![^\n]*(-r\s|--requirement|-e\s|\.))`)],
   // git config is read-only only when the first action after "config" (and scope flags) is a get/list/show.
   ['changes git config or git hooks', {
-    test: (c) =>
-      re(String.raw`(^|[^\w.-])["']?git(\.exe)?["']?\s+((-C\s+\S+|--[\w-]+(=\S+)?|-c\s*\S+|-[pP])\s+)*config\b(?!\s+((--(global|local|system|worktree)|(--file|-f)\s+\S+)\s+)*(--get(-all|-regexp|-urlmatch)?|--list|-l|--show-origin|--show-scope)(\s+[\w.-]+)?\s*$)`).test(c) ||
+    // Quoted text (commit messages, arguments) is blanked first so it can neither trigger nor hide a match.
+    test: (raw) => { const c = unquote(raw); return (
+      re(String.raw`(^|[^\w.-])git(\.exe)?\s(?:[^\n]*?\s)?config\b(?!\s+((--(global|local|system|worktree)|(--file|-f)\s+\S+)\s+)*(--get(-all|-regexp|-urlmatch)?|--list|-l|--show-origin|--show-scope)(\s+[\w.-]+)?\s*$)`).test(c) ||
       GIT_INLINE_CFG.test(c) || GIT_ENV_CFG.test(c) ||
-      (GIT_DIR_MENTION.test(c) && !READONLY.test(c)),
+      (GIT_DIR_MENTION.test(c) && !READONLY.test(c))); },
   }],
   ['changes files under ~/.gemini', { test: (c) => re(GEMANY).test(c) && !READONLY.test(c) }],
   ['changes system settings', re(String.raw`(\breg\s+(add|delete)|Set-ItemProperty\s+[^\n]*HK(LM|CU):|\bschtasks\s+/create|Register-ScheduledTask|\bsetx\b|Set-ExecutionPolicy)`)],
@@ -105,17 +109,20 @@ function pathTokens(cmd) {
   return (cmd.match(/"[^"]*"|'[^']*'|[^\s;|&(){},=]+/g) || [])
     .map((t) => t.replace(/^["']|["']$/g, ''))
     .map((t) => (/^-[\w-]+:./.test(t) ? t.slice(t.indexOf(':') + 1) : t))
-    .filter((t) => t && !/^-/.test(t))
-    .slice(0, 200);
+    .filter((t) => t && !/^-/.test(t));
 }
 
 // Expand ~, $HOME, $env:X, ${env:X}, ${X}, $X and %X% from the real environment.
-function expandVars(t) {
+// ${X} and $X are PowerShell variables, not environment variables: they stay unresolved.
+// If the command assigns any variable, nothing is expanded (the real value may differ from the environment).
+const ASSIGNS_VARS = /\$(env:)?[\w:{}]+\s*=|\bset\s+\w+=|(Set-Item|New-Item|Set-Variable|sv)\b[^\n]*\b(env:|-Name)|\[Environment\]::SetEnvironmentVariable/i;
+function expandVars(t, cmd) {
+  if (ASSIGNS_VARS.test(cmd)) return t;
   const env = (name) => { const k = Object.keys(process.env).find((x) => x.toLowerCase() === String(name).toLowerCase()); return k ? process.env[k] : undefined; };
   return t
     .replace(/^~(?=[\\/]|$)/, HOME)
-    .replace(/\$\{env:(\w+)\}|\$env:(\w+)|\$\{(\w+)\}|%(\w+)%/gi, (m, a, b, c, d) => env(a || b || c || d) ?? m)
-    .replace(/\$HOME\b/gi, HOME);
+    .replace(/\$\{env:(\w+)\}|\$env:(\w+)|%(\w+)%/gi, (m, a, b, d) => env(a || b || d) ?? m)
+    .replace(/\$HOME\b(?!\w)/gi, HOME);
 }
 
 // Hard budget for wildcard expansion per decision. Running out means "can't tell": fail closed.
@@ -125,8 +132,8 @@ class Unresolved extends Error {}
 
 // Resolve a token to real absolute paths: ~ / $HOME / %USERPROFILE%, provider prefixes (FileSystem::),
 // the command's working directory, and wildcards expanded against the real disk.
-function expandToken(tok, cwd, budget) {
-  const t = expandVars(tok.replace(/^[\w.]*FileSystem::/i, ''));
+function expandToken(tok, cwd, budget, cmd) {
+  const t = expandVars(tok.replace(/^[\w.]*FileSystem::/i, ''), cmd);
   if (/\$|%\w+%/.test(t)) throw new Unresolved('a path uses a variable the guard cannot resolve');
   const abs = path.resolve(cwd, t);
   if (!/[*?[]/.test(abs)) return [abs];
@@ -167,17 +174,24 @@ function decide(input) {
       const rcwd = realish(cwd);
       if (mut && GUARD_DIRS.some((d) => inside(rcwd, d))) return ['deny', 'mutating command run inside the guard folder', cmd];
       const budget = { readdirs: 0, entries: 0, deadline: Date.now() + BUDGET.ms };
-      let resolved;
-      try { resolved = pathTokens(cmd).flatMap((t) => expandToken(t, cwd, budget)); }
-      catch (e) {
-        if (e instanceof BudgetExceeded) { if (mut) return ['deny', `cannot verify paths (${e.message})`, cmd]; resolved = []; }
-        else if (e instanceof Unresolved) { if (mut) return ['force_ask', e.message, cmd]; resolved = []; }
-        else throw e;
+      // Check every token; collect "can't tell" outcomes instead of stopping, then apply the strictest.
+      const tokens = pathTokens(cmd);
+      if (tokens.length > 200) return [mut ? 'deny' : 'force_ask', 'too many arguments to verify', cmd];
+      const resolved = [];
+      let unsure = null;
+      for (const tok of tokens) {
+        try { resolved.push(...expandToken(tok, cwd, budget, cmd)); }
+        catch (e) {
+          if (e instanceof BudgetExceeded) return [mut ? 'deny' : 'force_ask', `cannot verify paths (${e.message})`, cmd];
+          if (e instanceof Unresolved) { if (mut || /[\\/]/.test(tok)) unsure = e.message; continue; }
+          throw e;
+        }
       }
       for (const p of resolved.map(realish).filter(Boolean)) {
         if (GUARD_DIRS.some((d) => inside(p, d)) || p === HOOKS_FILE) return ['deny', 'resolves to the guard hook or the global hooks.json', cmd];
         if (mut && (GUARD_DIRS.some((d) => inside(d, p)) || inside(HOOKS_FILE, p))) return ['deny', 'acts on a folder that contains the guard hook', cmd];
       }
+      if (unsure) return ['force_ask', unsure, cmd];
     }
     if (re(GEMANY).test(cmd) && !READONLY.test(cmd)) {
       if (re(GEM_WILDCARD).test(cmd)) return ['deny', 'wildcard on the Antigravity config folder', cmd];

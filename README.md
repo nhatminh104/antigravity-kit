@@ -6,7 +6,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-339933)
-![Tests](https://img.shields.io/badge/tests-151%20cases-brightgreen)
+![Tests](https://img.shields.io/badge/tests-162%20cases-brightgreen)
 
 ---
 

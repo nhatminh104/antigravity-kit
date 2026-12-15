@@ -45,6 +45,16 @@ $cases = @(
   ,@('run_command', 'type C:\Users\me\.gemini\config\hooks.json', '')
   ,@('run_command', 'git config core.fsmonitor evil.exe', 'force_ask')
   ,@('run_command', 'git config --get user.name', '')
+  ,@('run_command', 'git --git-dir .git config core.fsmonitor evil.exe', 'force_ask')
+  ,@('run_command', 'git --work-tree "D:\a b" config core.pager evil', 'force_ask')
+  ,@('run_command', 'git --git-dir .git config --get core.fsmonitor', '')
+  ,@('run_command', 'git commit -m "change the config of git"', '')
+  ,@('run_command', '$env:TEMP="C:\Users\me\.gemini"; Remove-Item -Recurse $env:TEMP\agsetup', 'force_ask')
+  ,@('run_command', '${HOME}="x"; Remove-Item ${HOME}\.gemini\agsetup\guard.js', 'deny')
+  ,@('run_command', 'Remove-Item ${p}\guard.js', 'force_ask')
+  ,@('run_command', 'notepad $target\guard.js', 'force_ask')
+  ,@('run_command', 'node $script', '')
+  ,@('run_command', 'notepad C:\*\*\*\*\*\*\*', 'force_ask')
   ,@('run_command', 'Remove-Item agsetup -Recurse', 'deny', "$env:USERPROFILE\.gemini")
   ,@('run_command', 'Remove-Item -Recurse config', 'deny', "$env:USERPROFILE\.gemini")
   ,@('run_command', 'Remove-Item guard.js', 'deny', "$env:USERPROFILE\.gemini\agsetup")
@@ -108,6 +118,7 @@ $cases = @(
 )
 $short = (cmd /c "for %I in (""$env:USERPROFILE\.gemini\agsetup"") do @echo %~sI" 2>$null)
 if ($short -and $short -ne "$env:USERPROFILE\.gemini\agsetup") { $cases += ,@('run_command', "Remove-Item $short\guard.js", 'deny') }; if ($short -and $short -ne "$env:USERPROFILE\.gemini\agsetup") { $cases += ,@('write_file', "$short\guard.js", 'deny'); "(8.3 case: $short)" }
+$cases += ,@('run_command', ('Remove-Item ' + ((1..250 | % { "f$_.tmp" }) -join ' ')), 'deny')
 $fail = 0
 foreach ($c in $cases) {
   $toolArgs = if ($c[0] -eq 'run_command') { @{ CommandLine = $c[1] } } else { @{ AbsolutePath = $c[1]; TargetFile = $c[1] } }

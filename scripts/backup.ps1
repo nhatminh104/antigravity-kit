@@ -29,10 +29,12 @@ foreach ($src in $items) {
   if ($item.PSIsContainer) {
     # Record junctions/symlinks instead of following them into their targets.
     New-Item -ItemType Directory -Force $target | Out-Null
+    $links = @()
     Get-ChildItem $src -Force | ForEach-Object {
-      if ($_.LinkType) { "$($_.Name) -> $($_.Target)" | Add-Content (Join-Path $target '_links.txt') }
+      if ($_.LinkType) { $links += "$($_.Name) -> $($_.Target)" }
       else { Copy-Item $_.FullName (Join-Path $target $_.Name) -Recurse -Force }
     }
+    if ($links) { [IO.File]::WriteAllLines((Join-Path $target '_links.txt'), [string[]]$links) }
   } else { Copy-Item $src $target -Force }
 }
 $dest

@@ -132,6 +132,16 @@ foreach ($list in 'allow', 'ask', 'deny') {
 $cur | Add-Member -NotePropertyName permissions -NotePropertyValue $perm -Force
 Write-Utf8 $cliSettings ($cur | ConvertTo-Json -Depth 20)
 
+$prevManifest = "$home2\installed.json"
+if (Test-Path $prevManifest) {
+  # Re-install over an existing install: keep the ORIGINAL pre-install settings so uninstall can still restore them.
+  $prev = Get-Content $prevManifest -Raw | ConvertFrom-Json
+  $manifest.settingsBefore = $prev.settingsBefore
+  $manifest.backup = $prev.backup
+  # Keep tracking what the earlier install created (e.g. junctions this run skipped because they exist).
+  foreach ($k in 'files', 'dirs', 'junctions', 'hookKeys') { $manifest[$k] = @(@($prev.$k) + @($manifest[$k]) | Where-Object { $_ } | Select-Object -Unique) }
+  Step 'existing install found: keeping its original pre-install settings for uninstall'
+}  # first install: settingsBefore was captured above, before any change
 if ($Apply) {
   Write-Utf8 "$home2\installed.json" ($manifest | ConvertTo-Json -Depth 10)
   Write-Host "`nDone. Restart Antigravity IDE/App and any running agy session. Undo: .\scripts\uninstall.ps1"
