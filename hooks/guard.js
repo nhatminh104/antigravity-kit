@@ -19,9 +19,19 @@ const AGENTCFG = String.raw`(\.gemini[\\/]+config|\.gemini[\\/]+agsetup|mcp_conf
 const SELF = String.raw`(\.gemini|gemini~\d+)[\\/]+(agsetup|agsetu~\d+)`;
 const HOOKSCFG = String.raw`(\.gemini|gemini~\d+)[\\/]+config[\\/]+(hooks\.json|hooks~\d+\.jso)`;
 // Repo git config/hooks can make "harmless" git commands run programs (core.fsmonitor, core.pager, hooks).
-const GITCFG = String.raw`(^|[\\/\s"'=])\.git[\\/]+(config\b|hooks([\\/]|\b))`;
+const GITCFG = String.raw`(^|[\\/\s"'=:(,\x60])\.git[\\/]+((\.[\\/]+|[^\\/\s]+[\\/]+\.\.[\\/]+)*)(config\b|hooks([\\/]|\b))`;
+// git can be pointed at other config from the command line or the environment.
+const GIT_INLINE_CFG = /(^|[\s;&|(])git(\.exe)?\s([^\n|;&]*\s)?(-c\s*\S|--config-env\b)/i;
+const GIT_ENV_CFG = /(GIT_CONFIG_(COUNT|KEY_\w*|VALUE_\w*|PARAMETERS|GLOBAL|SYSTEM|NOSYSTEM)|\bGIT_CONFIG\b|\bGIT_DIR\b|\bGIT_EXEC_PATH\b|\bGIT_SSH(_COMMAND)?\b|\bGIT_EXTERNAL_DIFF\b|\bGIT_PAGER\b)/i;
+const GIT_DIR_MENTION = /\.git[\\/]/i;
 // A command that only prints a file (no pipes, redirects or chaining).
-const READONLY = /^\s*(type|cat|gc|Get-Content|more)\s+[^|;&<>\r\n`$(){}@,]*$/i;
+const READONLY = /^\s*(type|cat|gc|Get-Content|more|dir|ls|gci|Get-ChildItem|Test-Path|Get-Item|gi)(\s+[^|;&<>\r\n`$(){}@,]*)?$/i;
+// Anything under ~/.gemini (Antigravity's own config), also via 8.3 names or a partial wildcard like ".gem*".
+const GEMANY = String.raw`(\.gemini|gemini~\d+|\.g[\w~]{0,5}[*?\[])`;
+// Ways to hit the guard without spelling its full path: wildcards, changing directory, or acting on a parent folder.
+const GEM_WILDCARD = String.raw`(\.gemini|gemini~\d+|\.g[\w~]{0,5})[^\s"';|&]*[*?\[]`;
+const DIRCHANGE = /(^|[\s;&|(])(cd|chdir|sl|Set-Location|pushd|Push-Location)\b/i;
+const GEM_PARENT = String.raw`(\.gemini|gemini~\d+)([\\/]+config)?[\\/]*(["'\s;|&)]|$)`;
 const READERS = String.raw`\b(cat|type|more|less|head|tail|gc|Get-Content|Select-String|sls|findstr|copy|cp|Copy-Item|scp|curl|base64|certutil)\b[^\n]*`;
 const re = (s) => new RegExp(s, 'i');
 
@@ -46,7 +56,13 @@ const ASK_CMD = [
   ['recursive delete', re(String.raw`(\brm\s+-[a-z]*r|Remove-Item\b[^\n]*-Recurse|\b(rd|rmdir)\s+/s|\bdel\s+/[a-z/ ]*s)`)],
   ['global package install', re(String.raw`\b(npm|pnpm|yarn)\s+(i|install|add)\b[^\n]*\s(-g|--global)\b|\bpip3?\s+install\b(?![^\n]*(-r\s|--requirement|-e\s|\.))`)],
   // git config is read-only only when the first action after "config" (and scope flags) is a get/list/show.
-  ['changes git config or git hooks', re(String.raw`\bgit\b[^\n]*\bconfig\b(?!\s+((--(global|local|system|worktree)|(--file|-f)\s+\S+)\s+)*(--get(-all|-regexp|-urlmatch)?|--list|-l|--show-origin|--show-scope)(\s+[\w.-]+)?\s*$)|\bgit\s+(-c|--config-env)\b|` + GITCFG)],
+  ['changes git config or git hooks', {
+    test: (c) =>
+      re(String.raw`(^|[\s;&|(])git(\.exe)?\s[^\n]*\bconfig\b(?!\s+((--(global|local|system|worktree)|(--file|-f)\s+\S+)\s+)*(--get(-all|-regexp|-urlmatch)?|--list|-l|--show-origin|--show-scope)(\s+[\w.-]+)?\s*$)`).test(c) ||
+      GIT_INLINE_CFG.test(c) || GIT_ENV_CFG.test(c) ||
+      (GIT_DIR_MENTION.test(c) && !READONLY.test(c)),
+  }],
+  ['changes files under ~/.gemini', { test: (c) => re(GEMANY).test(c) && !READONLY.test(c) }],
   ['changes system settings', re(String.raw`(\breg\s+(add|delete)|Set-ItemProperty\s+[^\n]*HK(LM|CU):|\bschtasks\s+/create|Register-ScheduledTask|\bsetx\b|Set-ExecutionPolicy)`)],
 ];
 const FILE_TOOLS = /^(read_file|view_file|write_file|edit_file|replace_file_content|write_to_file|multi_replace_file_content)$/;
@@ -87,6 +103,11 @@ function decide(input) {
     // Self-protection: anything but plainly printing a file is refused, whatever the verb.
     if (re(SELF).test(cmd) && !READONLY.test(cmd)) return ['deny', 'touches the guard hook', cmd];
     if (re(HOOKSCFG).test(cmd) && !READONLY.test(cmd)) return ['deny', 'changes the global hooks.json', cmd];
+    if (re(GEMANY).test(cmd) && !READONLY.test(cmd)) {
+      if (re(GEM_WILDCARD).test(cmd)) return ['deny', 'wildcard on the Antigravity config folder', cmd];
+      if (DIRCHANGE.test(cmd)) return ['deny', 'changes directory into the Antigravity config folder', cmd];
+      if (re(GEM_PARENT).test(cmd)) return ['deny', 'acts on the Antigravity config folder itself', cmd];
+    }
     for (const [why, rx] of DENY_CMD) if (rx.test(cmd)) return ['deny', why, cmd];
     for (const [why, rx] of ASK_CMD) if (rx.test(cmd)) return ['force_ask', why, cmd];
   } else if (FILE_TOOLS.test(tool)) {
