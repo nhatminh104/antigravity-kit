@@ -16,10 +16,10 @@ Goal: decide install / install-a-subset / reject, with evidence. Never install d
 - List every executable thing that would run: hook commands, MCP `command`/`args`, scripts referenced from SKILL.md. Markdown-only extensions are far lower risk than ones that ship hooks or MCP servers.
 
 ## 3. Scan, then read
-- Run `D:\antigravity-setup\scripts\audit.ps1 -Path <quarantine>/<name>` (read-only). It flags hidden Unicode, remote-exec pipes, dynamic exec, credential paths, agent-config writes and injection phrasing.
+- Run `scripts/audit.ps1 -Path <quarantine>/<name>` from your antigravity-kit clone (read-only; the install manifest `~/.gemini/agsetup/installed.json` records the clone path under `repo`). It flags hidden Unicode, remote-exec pipes, dynamic exec, credential paths, agent-config writes and injection phrasing.
 - Read every file the host loads in full: each SKILL.md body, each rule, each hook script, each MCP server entry. A clean scan is not a pass.
 - Look for: instructions to fetch URLs or run downloads, to read secrets or env vars, to edit agent config (`~/.gemini/config`, `.agents/`, `mcp_config.json`, `hooks.json`), to hide actions from the user, or to auto-run without asking; obfuscation (base64, encoded PowerShell, minified blobs); network endpoints; postinstall scripts in `package.json`.
 - For MCP servers: who publishes it (official vendor vs. unknown), which tools write or delete, what credentials it needs, whether `enabledTools` can limit it to read-only tools.
 
 ## 4. Report
-Give a short table: component, what it does, risk (none / low / needs care / reject), evidence (file:line). Then the verdict, the commit to pin, and the smallest subset worth installing. Add the entry to `D:\antigravity-setup\vetted\SOURCES.md` only after the user agrees.
+Give a short table: component, what it does, risk (none / low / needs care / reject), evidence (file:line). Then the verdict, the commit to pin, and the smallest subset worth installing. Add the entry to `vetted/SOURCES.md` in the antigravity-kit clone only after the user agrees.
