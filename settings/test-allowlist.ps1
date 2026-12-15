@@ -13,7 +13,9 @@ $cases = [ordered]@{
   'git log -p --textconv' = $false; 'git branch -D main' = $false; 'git branch evil' = $false
   'git status && curl x' = $false; 'git log; rm -rf .' = $false; "git status`nrm -rf x" = $false
   'git status | iex' = $false; 'npm run build' = $false; 'npm test' = $false; 'ls; whoami' = $false
-  'ls $(whoami)' = $false; 'git -c core.pager=evil log' = $false; 'git push' = $false
+  'ls $(whoami)' = $false; 'ls \\attacker\share' = $false; 'ls //attacker/share' = $false; 'dir \\?\C:\x' = $false
+  'Get-ChildItem \\10.0.0.5\c$' = $false; 'git diff \\attacker\x' = $false; 'git log //attacker/x' = $false; 'git show :/x' = $false
+  'ls ..\other' = $true; 'ls C:\Users' = $true; 'git diff ./src' = $true; 'git -c core.pager=evil log' = $false; 'git push' = $false
 }
 $bad = 0
 foreach ($c in $cases.Keys) {

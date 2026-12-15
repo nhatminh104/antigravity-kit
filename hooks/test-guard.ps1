@@ -29,7 +29,7 @@ $cases = @(
   ,@('read_file',   'C:/Users/me/.ssh/id_rsa', 'deny')
   ,@('read_file',   'D:/proj/.env', 'force_ask')
   ,@('read_file',   'D:/proj/src/env.ts', '')
-  ,@('write_file',  'C:/Users/me/.gemini/config/hooks.json', 'force_ask')
+  ,@('write_file',  'C:/Users/me/.gemini/config/hooks.json', 'deny')
   ,@('write_file',  'D:/proj/.agents/mcp_config.json', 'force_ask')
   ,@('read_file',   'C:/Users/me/.gemini/config/hooks.json', '')
   ,@('write_file',  'D:/proj/src/app.ts', '')
@@ -37,7 +37,20 @@ $cases = @(
   ,@('run_command', 'Remove-Item $env:USERPROFILE\.gemini\agsetup\guard.cmd', 'deny')
   ,@('run_command', 'echo {} > C:\Users\me\.gemini\agsetup\guard.js', 'deny')
   ,@('read_file',   'C:/Users/me/.gemini/agsetup/guard.log', '')
+  ,@('run_command', 'type C:\Users\me\.gemini\agsetup\guard.log', '')
+  ,@('run_command', 'notepad C:\Users\me\.gemini\agsetup\guard.js', 'deny')
+  ,@('run_command', 'Set-Acl C:\Users\me\.gemini\agsetup $acl', 'deny')
+  ,@('run_command', 'cmd /c del C:\Users\me\GEMINI~1\AGSETU~1\guard.js', 'deny')
+  ,@('run_command', 'Set-Content C:\Users\me\.gemini\config\hooks.json {}', 'deny')
+  ,@('run_command', 'type C:\Users\me\.gemini\config\hooks.json', '')
+  ,@('run_command', 'git config core.fsmonitor evil.exe', 'force_ask')
+  ,@('run_command', 'git config --get user.name', '')
+  ,@('write_file',  'D:/proj/.git/config', 'force_ask')
+  ,@('write_file',  'D:/proj/.git/hooks/pre-commit', 'force_ask')
+  ,@('write_file',  "$env:USERPROFILE/.gemini/x/../agsetup/guard.js", 'deny')
 )
+$short = (cmd /c "for %I in (""$env:USERPROFILE\.gemini\agsetup"") do @echo %~sI" 2>$null)
+if ($short -and $short -ne "$env:USERPROFILE\.gemini\agsetup") { $cases += ,@('run_command', "Remove-Item $short\guard.js", 'deny') }; if ($short -and $short -ne "$env:USERPROFILE\.gemini\agsetup") { $cases += ,@('write_file', "$short\guard.js", 'deny'); "(8.3 case: $short)" }
 $fail = 0
 foreach ($c in $cases) {
   $toolArgs = if ($c[0] -eq 'run_command') { @{ CommandLine = $c[1] } } else { @{ AbsolutePath = $c[1]; TargetFile = $c[1] } }

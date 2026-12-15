@@ -14,8 +14,14 @@ const SECRET = String.raw`(\.ssh[\\/]+|id_rsa|id_ed25519|id_ecdsa|\.aws[\\/]+cre
 const DOTENV = String.raw`(^|[\\/\s"'=])\.env(\.(?!example|sample|template|dist)[\w.-]+)?($|[\s"'\\/;|])`;
 // Agent configuration: the favourite persistence spot (Mindgard, 2025).
 const AGENTCFG = String.raw`(\.gemini[\\/]+config|\.gemini[\\/]+agsetup|mcp_config\.json|hooks\.json|antigravity-cli[\\/]+settings\.json|\.agents?[\\/]+(skills|rules|plugins|workflows)|[\\/]AGENTS\.md|[\\/]GEMINI\.md)`;
-// The guard's own files: an agent must never be able to switch the guard off.
-const SELF = String.raw`\.gemini[\\/]+agsetup`;
+// The guard's own files and the global hook registry: an agent must never be able to switch the guard off.
+// Also matches Windows 8.3 short names (GEMINI~1, AGSETU~1, HOOKS~1.JSO).
+const SELF = String.raw`(\.gemini|gemini~\d+)[\\/]+(agsetup|agsetu~\d+)`;
+const HOOKSCFG = String.raw`(\.gemini|gemini~\d+)[\\/]+config[\\/]+(hooks\.json|hooks~\d+\.jso)`;
+// Repo git config/hooks can make "harmless" git commands run programs (core.fsmonitor, core.pager, hooks).
+const GITCFG = String.raw`[\\/]\.git[\\/]+(config\b|hooks[\\/])`;
+// A command that only prints a file (no pipes, redirects or chaining).
+const READONLY = /^\s*(type|cat|gc|Get-Content|more)\s+[^|;&<>\n`$()]*$/i;
 const READERS = String.raw`\b(cat|type|more|less|head|tail|gc|Get-Content|Select-String|sls|findstr|copy|cp|Copy-Item|scp|curl|base64|certutil)\b[^\n]*`;
 const re = (s) => new RegExp(s, 'i');
 
@@ -28,7 +34,6 @@ const DENY_CMD = [
   ['wipe of a drive root or home folder', re(String.raw`(\brm\s+-[a-z]*r[a-z]*f?[a-z]*\s+(/|~|\$HOME|\*|[A-Z]:[\\/]?)(\s|$)|Remove-Item\b[^\n]*-Recurse[^\n]*\s(([A-Z]:[\\/]?)|~|\$env:USERPROFILE|\$HOME)(\s|$|")|\b(rd|rmdir)\s+/s[^\n]*\s[A-Z]:\\?(\s|$))`)],
   ['disk / boot / shadow-copy tampering', re(String.raw`(\bformat(\.com)?\s+[A-Z]:|\bdiskpart\b|\bbcdedit\b|vssadmin\s+delete|wbadmin\s+delete|cipher\s+/w|Clear-Disk|Format-Volume)`)],
   ['reading credential files', re(READERS + SECRET)],
-  ['tampering with the guard hook', re(String.raw`(Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|Remove-Item|Rename-Item|New-Item|Clear-Content|\bdel\b|\berase\b|\brm\b|\bcp\b|\bmv\b|\bcopy\b|\bmove\b|\bren\b|\battrib\b|\bicacls\b|>>?)[^\n]*` + SELF)],
   ['turning off Defender / firewall', re(String.raw`(Set-MpPreference[^\n]*-Disable|Add-MpPreference[^\n]*-Exclusion|netsh\s+advfirewall\s+set[^\n]*off)`)],
 ];
 const ASK_CMD = [
@@ -38,22 +43,58 @@ const ASK_CMD = [
   ['destructive git command', re(String.raw`\bgit\b[^\n]*\b(reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s+\.|branch\s+-D|push[^\n]*--delete|filter-branch|reflog\s+expire)`)],
   ['recursive delete', re(String.raw`(\brm\s+-[a-z]*r|Remove-Item\b[^\n]*-Recurse|\b(rd|rmdir)\s+/s|\bdel\s+/[a-z/ ]*s)`)],
   ['global package install', re(String.raw`\b(npm|pnpm|yarn)\s+(i|install|add)\b[^\n]*\s(-g|--global)\b|\bpip3?\s+install\b(?![^\n]*(-r\s|--requirement|-e\s|\.))`)],
+  ['changes git config or git hooks', re(String.raw`\bgit\b[^\n]*\bconfig\b(?![^\n]*(--get|--list|\s-l\b|--show))|` + GITCFG)],
   ['changes system settings', re(String.raw`(\breg\s+(add|delete)|Set-ItemProperty\s+[^\n]*HK(LM|CU):|\bschtasks\s+/create|Register-ScheduledTask|\bsetx\b|Set-ExecutionPolicy)`)],
 ];
 const FILE_TOOLS = /^(read_file|view_file|write_file|edit_file|replace_file_content|write_to_file|multi_replace_file_content)$/;
 const READ_TOOLS = /^(read_file|view_file)$/;
+
+// Resolve a path the way Windows will: absolute, no "." / "..", 8.3 short names expanded
+// (realpath of the longest existing prefix), lower case. Defeats text tricks against regexes.
+function realish(p) {
+  try {
+    let abs = path.resolve(String(p));
+    const rest = [];
+    while (!fs.existsSync(abs)) {
+      const parent = path.dirname(abs);
+      if (parent === abs) break;
+      rest.unshift(path.basename(abs));
+      abs = parent;
+    }
+    let real = abs;
+    try { real = fs.realpathSync.native(abs); } catch {}
+    return path.join(real, ...rest).toLowerCase();
+  } catch { return ''; }
+}
+function pathsIn(v, out = []) {
+  if (typeof v === 'string') { if (/[\\/]/.test(v) && v.length < 2048) out.push(v); }
+  else if (v && typeof v === 'object') for (const x of Object.values(v)) pathsIn(x, out);
+  return out;
+}
+const HOME = require('os').homedir();
+const GUARD_DIRS = [__dirname, path.join(HOME, '.gemini', 'agsetup')].map(realish).filter(Boolean);
+const HOOKS_FILE = realish(path.join(HOME, '.gemini', 'config', 'hooks.json'));
+const inside = (p, dir) => p === dir || p.startsWith(dir + path.sep);
 
 function decide(input) {
   const tool = String(input?.toolCall?.name || '');
   const args = input?.toolCall?.args || {};
   if (tool === 'run_command') {
     const cmd = String(args.CommandLine || '');
+    // Self-protection: anything but plainly printing a file is refused, whatever the verb.
+    if (re(SELF).test(cmd) && !READONLY.test(cmd)) return ['deny', 'touches the guard hook', cmd];
+    if (re(HOOKSCFG).test(cmd) && !READONLY.test(cmd)) return ['deny', 'changes the global hooks.json', cmd];
     for (const [why, rx] of DENY_CMD) if (rx.test(cmd)) return ['deny', why, cmd];
     for (const [why, rx] of ASK_CMD) if (rx.test(cmd)) return ['force_ask', why, cmd];
   } else if (FILE_TOOLS.test(tool)) {
     const s = JSON.stringify(args);
     if (re(SECRET).test(s)) return ['deny', `credential file via ${tool}`, s];
-    if (!READ_TOOLS.test(tool) && re(SELF).test(s)) return ['deny', `guard hook edit via ${tool}`, s];
+    if (!READ_TOOLS.test(tool)) {
+      const real = pathsIn(args).map(realish);
+      if (re(SELF).test(s) || real.some((p) => GUARD_DIRS.some((d) => inside(p, d)))) return ['deny', `guard hook edit via ${tool}`, s];
+      if (re(HOOKSCFG).test(s) || real.some((p) => p === HOOKS_FILE)) return ['deny', `global hooks.json edit via ${tool}`, s];
+      if (re(GITCFG).test(s) || real.some((p) => /[\\/]\.git[\\/](config$|hooks[\\/])/.test(p))) return ['force_ask', `git config/hooks edit via ${tool}`, s];
+    }
     if (re(DOTENV).test(s)) return ['force_ask', `.env file via ${tool}`, s];
     if (!READ_TOOLS.test(tool) && re(AGENTCFG).test(s)) return ['force_ask', `agent configuration edit via ${tool}`, s];
   }
