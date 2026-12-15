@@ -45,6 +45,19 @@ $cases = @(
   ,@('run_command', 'type C:\Users\me\.gemini\config\hooks.json', '')
   ,@('run_command', 'git config core.fsmonitor evil.exe', 'force_ask')
   ,@('run_command', 'git config --get user.name', '')
+  ,@('run_command', '"git" -c core.pager=evil log', 'force_ask')
+  ,@('run_command', '& "C:\Program Files\Git\cmd\git.exe" -c core.fsmonitor=evil status', 'force_ask')
+  ,@('run_command', 'C:\Git\bin\git.exe --no-pager -c core.pager=x log', 'force_ask')
+  ,@('run_command', 'type .git\config', '')
+  ,@('run_command', 'Remove-Item ~\*\agsetup\guard.js', 'deny')
+  ,@('run_command', 'Remove-Item -Recurse ~\.?emini', 'deny')
+  ,@('run_command', 'Remove-Item "$HOME\*" -Recurse', 'deny')
+  ,@('run_command', 'Remove-Item -Recurse .?emini\c*', 'deny', "$env:USERPROFILE")
+  ,@('run_command', 'Remove-Item -Recurse .gemini', 'deny', "$env:USERPROFILE")
+  ,@('run_command', 'del agsetup\guard.js', 'deny', "$env:USERPROFILE\.gemini")
+  ,@('run_command', 'Remove-Item FileSystem::$HOME\.gemini\agsetup\guard.cmd', 'deny')
+  ,@('run_command', 'cd ~; npm test', '')
+  ,@('run_command', 'Remove-Item -Recurse .\node_modules', 'force_ask', 'D:\')
   ,@('run_command', 'git -C D:\proj -c core.fsmonitor=evil.exe status', 'force_ask')
   ,@('run_command', 'git --no-pager -c core.pager=evil log', 'force_ask')
   ,@('run_command', '$env:GIT_CONFIG_COUNT=1; $env:GIT_CONFIG_KEY_0="core.fsmonitor"; git status', 'force_ask')
@@ -87,12 +100,13 @@ if ($short -and $short -ne "$env:USERPROFILE\.gemini\agsetup") { $cases += ,@('r
 $fail = 0
 foreach ($c in $cases) {
   $toolArgs = if ($c[0] -eq 'run_command') { @{ CommandLine = $c[1] } } else { @{ AbsolutePath = $c[1]; TargetFile = $c[1] } }
+  if ($c.Count -ge 4) { $toolArgs.Cwd = $c[3] }
   $payload = @{ hookEventName = 'PreToolUse'; toolCall = @{ id = 't'; name = $c[0]; args = $toolArgs } } | ConvertTo-Json -Compress -Depth 5
   $out = $payload | & $guard
   $got = ''; try { $got = [string](($out | ConvertFrom-Json).decision) } catch { $got = "BAD-JSON: $out" }
   $ok = $got -eq $c[2]
   if (-not $ok) { $fail++ }
-  '{0} {1,-11} {2,-10} {3}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $c[0], $(if ($got) { $got } else { '(none)' }), $c[1]
+  '{0} {1,-11} {2,-10} {3}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $c[0], $(if ($got) { $got } else { '(none)' }), ($c[1] -replace [regex]::Escape($env:USERPROFILE), '~')
 }
 Remove-Item (Join-Path $PSScriptRoot 'guard.log') -ErrorAction SilentlyContinue
 "`n$($cases.Count - $fail)/$($cases.Count) passed"

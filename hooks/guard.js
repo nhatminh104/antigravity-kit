@@ -21,7 +21,7 @@ const HOOKSCFG = String.raw`(\.gemini|gemini~\d+)[\\/]+config[\\/]+(hooks\.json|
 // Repo git config/hooks can make "harmless" git commands run programs (core.fsmonitor, core.pager, hooks).
 const GITCFG = String.raw`(^|[\\/\s"'=:(,\x60])\.git[\\/]+((\.[\\/]+|[^\\/\s]+[\\/]+\.\.[\\/]+)*)(config\b|hooks([\\/]|\b))`;
 // git can be pointed at other config from the command line or the environment.
-const GIT_INLINE_CFG = /(^|[\s;&|(])git(\.exe)?\s([^\n|;&]*\s)?(-c\s*\S|--config-env\b)/i;
+const GIT_INLINE_CFG = /(^|[^\w.-])["']?git(\.exe)?["']?\s([^\n|;&]*\s)?(-c\s*\S|--config-env\b)/i;
 const GIT_ENV_CFG = /(GIT_CONFIG_(COUNT|KEY_\w*|VALUE_\w*|PARAMETERS|GLOBAL|SYSTEM|NOSYSTEM)|\bGIT_CONFIG\b|\bGIT_DIR\b|\bGIT_EXEC_PATH\b|\bGIT_SSH(_COMMAND)?\b|\bGIT_EXTERNAL_DIFF\b|\bGIT_PAGER\b)/i;
 const GIT_DIR_MENTION = /\.git[\\/]/i;
 // A command that only prints a file (no pipes, redirects or chaining).
@@ -58,7 +58,7 @@ const ASK_CMD = [
   // git config is read-only only when the first action after "config" (and scope flags) is a get/list/show.
   ['changes git config or git hooks', {
     test: (c) =>
-      re(String.raw`(^|[\s;&|(])git(\.exe)?\s[^\n]*\bconfig\b(?!\s+((--(global|local|system|worktree)|(--file|-f)\s+\S+)\s+)*(--get(-all|-regexp|-urlmatch)?|--list|-l|--show-origin|--show-scope)(\s+[\w.-]+)?\s*$)`).test(c) ||
+      re(String.raw`(^|[^\w.-])["']?git(\.exe)?["']?\s[^\n]*\bconfig\b(?!\s+((--(global|local|system|worktree)|(--file|-f)\s+\S+)\s+)*(--get(-all|-regexp|-urlmatch)?|--list|-l|--show-origin|--show-scope)(\s+[\w.-]+)?\s*$)`).test(c) ||
       GIT_INLINE_CFG.test(c) || GIT_ENV_CFG.test(c) ||
       (GIT_DIR_MENTION.test(c) && !READONLY.test(c)),
   }],
@@ -95,6 +95,42 @@ const GUARD_DIRS = [__dirname, path.join(HOME, '.gemini', 'agsetup')].map(realis
 const HOOKS_FILE = realish(path.join(HOME, '.gemini', 'config', 'hooks.json'));
 const inside = (p, dir) => p === dir || p.startsWith(dir + path.sep);
 
+// Commands that change or remove what they point at.
+const MUTATING = /(Remove-Item|\bri\b|\brm\b|\brmdir\b|\brd\b|\bdel\b|\berase\b|Move-Item|\bmi\b|\bmv\b|\bmove\b|Rename-Item|\brni\b|\bren\b|Set-Acl|\bicacls\b|\btakeown\b|\battrib\b|robocopy|Clear-Content|Set-Content|Add-Content|Out-File|Copy-Item|\bcp\b|\bcopy\b|New-Item|>>?)/i;
+
+// Path-like tokens of a command line (quoted strings kept whole).
+function pathTokens(cmd) {
+  return (cmd.match(/"[^"]*"|'[^']*'|[^\s;|&(){},]+/g) || [])
+    .map((t) => t.replace(/^["']|["']$/g, ''))
+    .filter((t) => /[\\/~*?[]|^\.|^[A-Za-z]:|gemini|\$HOME|USERPROFILE/i.test(t) && !/^-/.test(t))
+    .slice(0, 60);
+}
+
+// Resolve a token to real absolute paths: ~ / $HOME / %USERPROFILE%, provider prefixes (FileSystem::),
+// the command's working directory, and wildcards expanded against the real disk.
+function expandToken(tok, cwd) {
+  let t = tok
+    .replace(/^[\w.]*FileSystem::/i, '')
+    .replace(/^~(?=[\\/]|$)/, HOME)
+    .replace(/\$env:USERPROFILE|\$env:HOME|\$HOME|%USERPROFILE%|%HOMEPATH%/gi, HOME);
+  const abs = path.resolve(cwd, t);
+  if (!/[*?[]/.test(abs)) return [abs];
+  const parts = abs.split(/[\\/]+/).filter(Boolean);
+  let bases = [parts[0] + path.sep];
+  for (const seg of parts.slice(1)) {
+    const next = [];
+    if (/[*?[]/.test(seg)) {
+      let rx;
+      try { rx = new RegExp('^' + seg.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i'); }
+      catch { rx = /.*/; }
+      for (const b of bases) { try { for (const e of fs.readdirSync(b)) if (rx.test(e)) next.push(path.join(b, e)); } catch {} }
+    } else for (const b of bases) next.push(path.join(b, seg));
+    bases = next.slice(0, 2000);
+    if (!bases.length) break;
+  }
+  return bases;
+}
+
 function decide(input) {
   const tool = String(input?.toolCall?.name || '');
   const args = input?.toolCall?.args || {};
@@ -103,6 +139,14 @@ function decide(input) {
     // Self-protection: anything but plainly printing a file is refused, whatever the verb.
     if (re(SELF).test(cmd) && !READONLY.test(cmd)) return ['deny', 'touches the guard hook', cmd];
     if (re(HOOKSCFG).test(cmd) && !READONLY.test(cmd)) return ['deny', 'changes the global hooks.json', cmd];
+    if (!READONLY.test(cmd)) {
+      const cwd = String(args.Cwd || input?.cwd || process.cwd());
+      const mut = MUTATING.test(cmd);
+      for (const p of pathTokens(cmd).flatMap((t) => expandToken(t, cwd)).map(realish).filter(Boolean)) {
+        if (GUARD_DIRS.some((d) => inside(p, d)) || p === HOOKS_FILE) return ['deny', 'resolves to the guard hook or the global hooks.json', cmd];
+        if (mut && (GUARD_DIRS.some((d) => inside(d, p)) || inside(HOOKS_FILE, p))) return ['deny', 'acts on a folder that contains the guard hook', cmd];
+      }
+    }
     if (re(GEMANY).test(cmd) && !READONLY.test(cmd)) {
       if (re(GEM_WILDCARD).test(cmd)) return ['deny', 'wildcard on the Antigravity config folder', cmd];
       if (DIRCHANGE.test(cmd)) return ['deny', 'changes directory into the Antigravity config folder', cmd];
