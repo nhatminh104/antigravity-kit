@@ -1,19 +1,21 @@
 # <Tên dự án>
 
-<!-- Always-on cho dự án này. Giữ ngắn (< 1 trang): chỉ điều agent KHÔNG tự suy ra được từ code. -->
-
-## Stack
-- <ví dụ: Next.js 15, TypeScript, Prisma, PostgreSQL>
+<!-- Giữ ngắn: chỉ ghi điều AI KHÔNG tự suy ra được từ code. Đừng mô tả cây thư mục.
+     Đã có CLAUDE.md? Thay toàn bộ file này bằng một dòng: @[Project rules](./CLAUDE.md) -->
 
 ## Commands
 - Install: `<pnpm install>`
 - Dev: `<pnpm dev>`
-- Test (narrowest first): `<pnpm test -- path/to/file>`
-- Lint/typecheck: `<pnpm lint && pnpm typecheck>`
+- One test: `<pnpm test path/to/file>`
+- Typecheck, lint: `<pnpm typecheck && pnpm lint>`
 
 ## Conventions
-- <ví dụ: business logic ở src/services, không gọi DB trực tiếp từ component>
-- <ví dụ: mọi API route validate input bằng zod>
+- <ví dụ: gọi DB ở src/services, không gọi từ component>
+- <ví dụ: mọi API route kiểm tra input bằng zod>
 
 ## Do not touch
 - <ví dụ: migrations/ đã chạy trên production, generated/>
+
+## Done when
+- Typecheck, lint and the narrowest relevant test pass.
+- UI change: checked with /browser on desktop and at 390px, no console errors.

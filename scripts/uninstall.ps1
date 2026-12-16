@@ -1,66 +1,61 @@
 <#
 .SYNOPSIS
   Undoes exactly what install.ps1 recorded in ~/.gemini/agsetup/installed.json.
-  DRY RUN by default; add -Apply. Backs up current state first.
-  Junction removal deletes only the link, never the skill it points to.
+  DRY RUN by default; add -Apply. Backs up the current state first.
+  Settings and permission rules you added or changed yourself are kept.
 #>
 param([switch]$Apply)
-$ErrorActionPreference = 'Stop'
-$h = $env:USERPROFILE
-$mf = "$h\.gemini\agsetup\installed.json"
-if (-not (Test-Path $mf)) { throw "No install manifest at $mf" }
-$m = Get-Content $mf -Raw -Encoding UTF8 | ConvertFrom-Json
-$utf8 = New-Object Text.UTF8Encoding $false
-function Step($msg) { Write-Host ("{0} {1}" -f $(if ($Apply) { '[do] ' } else { '[plan]' }), $msg) }
+. "$PSScriptRoot\common.ps1"
+Assert-SafeSession
 
-if ($Apply) { Write-Host "Backup: $(& "$PSScriptRoot\backup.ps1" -Label 'pre-uninstall')" }
+$m = Read-Json $manifestPath
+if (-not $m) { throw "Nothing to uninstall: no manifest at $manifestPath" }
+$null = Read-Json $hooksPath
+$settings = Read-Json $cliSettings
+foreach ($p in @($m.files) + @($m.dirs) + $cliSettings, $hooksPath, $manifestPath | Where-Object { $_ }) { Assert-KitPath $p }
+foreach ($j in $m.junctions | Where-Object { $_ }) { Assert-KitPath $j -TargetIsLink }
 
-foreach ($j in $m.junctions) {
-  if ((Test-Path $j) -and (Get-Item $j -Force).LinkType) { Step "unlink $j"; if ($Apply) { [IO.Directory]::Delete($j) } }
-}
-foreach ($d in $m.dirs) {
-  if (Test-Path "$d\.agsetup") { Step "remove $d"; if ($Apply) { Remove-Item $d -Recurse -Force } }
-}
-foreach ($f in $m.files) { if (Test-Path $f) { Step "remove $f"; if ($Apply) { Set-ItemProperty $f IsReadOnly $false; Remove-Item $f -Force } } }
+if ($Apply) { Backup-Config 'pre-uninstall' }
 
-$hooksPath = "$h\.gemini\config\hooks.json"
-if (Test-Path $hooksPath) {
-  $hooks = Get-Content $hooksPath -Raw -Encoding UTF8 | ConvertFrom-Json
-  foreach ($k in $m.hookKeys) { if ($hooks.PSObject.Properties[$k]) { Step "hooks.json: remove '$k'"; $hooks.PSObject.Properties.Remove($k) } }
-  if ($Apply) { [IO.File]::WriteAllText($hooksPath, ($hooks | ConvertTo-Json -Depth 20), $utf8) }
-}
+Remove-KitHooks $m.hookKeys
+foreach ($j in $m.junctions | Where-Object { $_ }) { Remove-KitJunction $j }
+foreach ($d in $m.dirs | Where-Object { $_ }) { Remove-KitDir $d }
+foreach ($f in $m.files | Where-Object { $_ }) { Remove-KitFile $f }
 
-$cli = "$h\.gemini\antigravity-cli\settings.json"
-if ($m.settingsBefore -and (Test-Path $cli)) {
-  $before = $m.settingsBefore | ConvertFrom-Json
-  $cur = Get-Content $cli -Raw -Encoding UTF8 | ConvertFrom-Json
-  $kit = $m.kitSettings
-  function Set-Back($obj, $key, $src) {
-    if ($src.PSObject.Properties[$key]) { $obj | Add-Member -NotePropertyName $key -NotePropertyValue $src.$key -Force }
-    elseif ($obj.PSObject.Properties[$key]) { $obj.PSObject.Properties.Remove($key) }
+if ($settings) {
+  $before = if ($m.settingsBefore) { $m.settingsBefore | ConvertFrom-Json } else { [pscustomobject]@{} }
+  function Restore-Key([string]$key) {
+    if ($before.PSObject.Properties[$key]) { Set-Prop $settings $key $before.$key } else { $settings.PSObject.Properties.Remove($key) }
   }
-  if (-not $kit) {
-    # Manifest from an older install: it did not record what the kit set, so restore the keys as before.
+  if (-not $m.kitSettings) {
+    # Manifest from an early version: it did not record what the kit set, so restore these keys as they were.
     Step 'settings.json: restore the security keys to their pre-install values'
-    foreach ($k in 'toolPermission', 'allowNonWorkspaceAccess', 'enableTerminalSandbox', 'permissions') { Set-Back $cur $k $before }
+    foreach ($k in $settingKeys + 'permissions') { Restore-Key $k }
   } else {
-    foreach ($k in 'toolPermission', 'allowNonWorkspaceAccess', 'enableTerminalSandbox') {
-      if (-not $kit.PSObject.Properties[$k] -or -not $cur.PSObject.Properties[$k]) { continue }
-      if ($cur.$k -eq $kit.$k) { Step "settings.json: $k back to its pre-install value"; Set-Back $cur $k $before }
-      else { Step "settings.json: keep $k = $($cur.$k) (you changed it after install)" }
+    foreach ($k in $settingKeys) {
+      if (-not $m.kitSettings.PSObject.Properties[$k]) { continue }
+      # agy drops keys that equal its default, so a missing key is not a change made by the user.
+      if ($settings.PSObject.Properties[$k] -and $settings.$k -ne $m.kitSettings.$k) { Step "settings.json: keep $k = '$($settings.$k)' (you changed it)"; continue }
+      Step "settings.json: $k back to its pre-install value"
+      Restore-Key $k
     }
-    if ($cur.permissions) {
-      foreach ($list in 'allow', 'ask', 'deny') {
-        $mine = @($kit.permissions.$list)
-        $keep = @($cur.permissions.$list | Where-Object { $mine -notcontains $_ })
-        $gone = @($cur.permissions.$list).Count - $keep.Count
-        if ($gone) { Step "settings.json: permissions.$list -= $gone rule(s) added by the kit (keeps $($keep.Count) of yours)" }
-        if ($keep.Count) { $cur.permissions | Add-Member -NotePropertyName $list -NotePropertyValue $keep -Force }
-        elseif ($cur.permissions.PSObject.Properties[$list]) { $cur.permissions.PSObject.Properties.Remove($list) }
+    if ($settings.permissions) {
+      foreach ($list in $ruleLists) {
+        $cur = @($settings.permissions.$list | Where-Object { $_ })
+        $keep = @($cur | Where-Object { @($m.kitSettings.permissions.$list) -notcontains $_ })
+        if ($cur.Count -ne $keep.Count) { Step "settings.json: permissions.$list -$($cur.Count - $keep.Count) rule(s), keeps $($keep.Count) of yours" }
+        if ($keep.Count) { Set-Prop $settings.permissions $list $keep } else { $settings.permissions.PSObject.Properties.Remove($list) }
       }
-      if (-not @($cur.permissions.PSObject.Properties).Count -and -not $before.PSObject.Properties['permissions']) { $cur.PSObject.Properties.Remove('permissions') }
+      if (-not @($settings.permissions.PSObject.Properties).Count) { Restore-Key 'permissions' }
     }
   }
-  if ($Apply) { [IO.File]::WriteAllText($cli, ($cur | ConvertTo-Json -Depth 20), $utf8) }
+  if (-not $m.settingsBefore -and -not @($settings.PSObject.Properties).Count) { Remove-KitFile $cliSettings }
+  else { Write-Json $cliSettings $settings }
 }
-if ($Apply) { Remove-Item $mf -Force; 'Uninstalled.' } else { "`nDry run only. Re-run with -Apply." }
+
+Remove-KitFile "$kitDir\guard.log"
+Remove-KitFile $manifestPath
+if ($Apply) {
+  if ((Test-Path -LiteralPath $kitDir) -and -not (Get-ChildItem -LiteralPath $kitDir -Force)) { [IO.Directory]::Delete($kitDir) }
+  Write-Host "`nUninstalled. Backups stay in $gemini\agsetup-backups"
+} else { Write-Host "`nDry run only. Nothing changed. Re-run with -Apply to uninstall." }

@@ -1,5 +1,6 @@
 {
-  "$comment": "Merged into ~/.gemini/antigravity-cli/settings.json by scripts/install.ps1. Existing keys you set (model, trustedWorkspaces, ...) are kept. {{HOME}} = your profile path without drive letter, forward slashes (Antigravity normalizes paths that way). Allow rules only cover read-only commands with whitelisted flags; anything that runs repository code (npm run, tests, builds) still asks. Arguments may not start with / or \\ (blocks UNC paths like \\\\host\\share, which would leak NTLM credentials). Schema: https://antigravity.google/schemas/v1/settings.json",
+  "$comment": "Merged into ~/.gemini/antigravity-cli/settings.json by scripts/install.ps1; keys you set yourself are kept. {{HOME}} = your profile path without drive letter, forward slashes (Antigravity matches paths that way). On Windows a command rule must match the WHOLE command line, so deny rules are regexes; \\x28 is an opening parenthesis, written that way to keep parentheses balanced. Allow rules cover only read-only commands with whitelisted flags. Priority: deny > ask > allow. agentMode \"\" = ask before commands (the CLI otherwise starts in auto). Tests: tests/test-permissions.ps1",
+  "agentMode": "",
   "toolPermission": "request-review",
   "allowNonWorkspaceAccess": false,
   "permissions": {
@@ -15,6 +16,10 @@
       "write_file(.git/hooks)"
     ],
     "deny": [
+      "write_file(/Windows)",
+      "write_file(/Program Files)",
+      "write_file(/Program Files (x86))",
+      "write_file(/ProgramData)",
       "read_file({{HOME}}/.ssh)",
       "read_file({{HOME}}/.aws)",
       "read_file({{HOME}}/.config/gh)",
@@ -31,9 +36,18 @@
       "read_url(pipedream.net)",
       "read_url(interact.sh)",
       "execute_url(webhook.site)",
-      "command(sudo)",
-      "command(regex:.*\\|\\s*(iex|Invoke-Expression|bash|sh|pwsh|powershell)( .*)?)",
-      "command(regex:git push.* (--force|-f)( .*)?)"
+      "command(regex:(?is)(.*[;&|\\n\\x28{]\\s*)?(sudo|gsudo|runas|diskpart|bcdedit|bootrec|takeown|icacls|vssadmin|wbadmin|mountvol)(\\.exe)?(\\s.*)?)",
+      "command(regex:(?is)(.*[;&|\\n\\x28{]\\s*)?(Format-Volume|Clear-Disk|Initialize-Disk|Remove-Partition|Set-MpPreference|Add-MpPreference|Set-Service|Remove-Service|Stop-Service|Set-Acl)(\\s.*)?)",
+      "command(regex:(?is)(.*[;&|\\n\\x28{]\\s*)?format(\\.com)?\\s+[a-z]:.*)",
+      "command(regex:(?is)(.*[;&|\\n\\x28{]\\s*)?reg(\\.exe)?\\s+(add|delete|import|restore|load|unload|copy)\\s.*)",
+      "command(regex:(?is)(.*[;&|\\n\\x28{]\\s*)?sc(\\.exe)?\\s+(create|delete|config|stop)\\s.*)",
+      "command(regex:(?is)(.*[;&|\\n\\x28{]\\s*)?(Set|New|Remove|Clear|Rename|Move|Copy)-Item(Property)?\\s.*(HK(LM|CU|CR|U):|HKEY_|Registry::).*)",
+      "command(regex:(?is).*-Verb\\s+[\"']?RunAs.*)",
+      "command(regex:(?is)(.*[;&|\\n\\x28{]\\s*)?(Remove-Item|ri|rm|rd|rmdir|del|erase|Move-Item|mi|mv|move|Rename-Item|rni|ren|Copy-Item|cp|copy|robocopy|xcopy|Set-Content|Add-Content|Clear-Content|Out-File|New-Item|ni|attrib|mklink)\\s.*([a-z]:[\\\\/]+(windows|program files|programdata)\\b|(\\$env:|\\$\\{env:|%)(windir|systemroot|programfiles|programdata)\\b).*)",
+      "command(regex:(?is).*>\\s*[\"']?([a-z]:[\\\\/]+(windows|program files|programdata)\\b|(\\$env:|%)(windir|systemroot|programfiles|programdata)\\b).*)",
+      "command(regex:(?is)(.*[;&|\\n\\x28{]\\s*)?(Remove-Item|ri|rm|rd|rmdir|del|erase)\\s+(.*\\s)?[\"']?([a-z]:[\\\\/]*\\*?|[\\\\/]|~[\\\\/]?|\\$HOME|\\$env:USERPROFILE|%USERPROFILE%)[\"']?(\\s.*)?)",
+      "command(regex:(?is).*\\|\\s*(iex|Invoke-Expression|bash|sh|pwsh|powershell|cmd|node|python)(\\.exe)?(\\s.*)?)",
+      "command(regex:(?is)(.*[;&|\\n\\x28{]\\s*)?git\\s+push\\s+(.*\\s)?(--force|-f)(\\s.*)?)"
     ]
   }
 }
