@@ -1,85 +1,116 @@
 # antigravity-kit
 
-Bộ cấu hình nhỏ cho Google Antigravity (IDE, App và CLI `agy`) trên **Windows**: giúp AI làm đúng việc hơn, ít sửa đi sửa lại, và không đụng vào những thứ không được đụng.
+Bộ cấu hình gọn nhẹ cho Google Antigravity (IDE, App và CLI `agy`) trên Windows. Bộ kit giúp agent bám sát yêu cầu, kiểm chứng kết quả trước khi báo hoàn thành và tuân thủ các giới hạn an toàn rõ ràng.
 
-*A small Antigravity setup for Windows: short working rules, one safety rule, CLI permissions and a few review skills.*
+*A lightweight Google Antigravity configuration for Windows: concise working rules, a single safety policy, CLI permissions and code review skills.*
 
-## Có gì trong này
+**Mục lục:** [Thành phần](#thành-phần) · [Yêu cầu](#yêu-cầu) · [Cài đặt](#cài-đặt) · [Nâng cấp và gỡ cài đặt](#nâng-cấp-và-gỡ-cài-đặt) · [Hướng dẫn sử dụng](#hướng-dẫn-sử-dụng) · [Mô hình an toàn](#mô-hình-an-toàn) · [Kiểm thử](#kiểm-thử) · [Tài liệu](#tài-liệu) · [Ghi công](#ghi-công)
 
-| Phần | Làm gì | Áp dụng cho |
+## Thành phần
+
+| Thành phần | Chức năng | Phạm vi |
 |---|---|---|
-| `rules/global/core.md` | Hỏi khi yêu cầu mơ hồ, không đoán API, kiểm tra rồi mới báo xong | IDE, App, CLI |
-| `rules/global/ponytail.md` | Viết ít code nhất đủ giải quyết vấn đề | IDE, App, CLI |
-| `rules/global/safety.md` | Toàn bộ quy tắc an toàn, trong một file | IDE, App, CLI |
-| `settings/` | `agy` hỏi trước khi chạy lệnh; cấm sẵn các lệnh nguy hiểm | Chỉ CLI |
+| `rules/global/core.md` | Nguyên tắc làm việc: làm rõ yêu cầu, không phỏng đoán API, kiểm chứng trước khi báo hoàn thành | IDE, App, CLI |
+| `rules/global/ponytail.md` | Nguyên tắc viết mã: dùng lượng mã tối thiểu đáp ứng đầy đủ yêu cầu | IDE, App, CLI |
+| `rules/global/safety.md` | Chính sách an toàn, tập trung trong một tệp duy nhất | IDE, App, CLI |
+| `settings/` | Yêu cầu phê duyệt trước khi chạy lệnh; từ chối các nhóm lệnh nguy hiểm | CLI |
 | `skills/` | `ponytail-review`, `ponytail-audit`, `ponytail-debt`, `vet-extension` | IDE, App, CLI |
-| `templates/project/` | Mẫu `AGENTS.md` cho từng dự án | Bạn tự chép |
+| `templates/project/` | Mẫu `AGENTS.md` cho từng dự án | Sao chép thủ công |
 
-Không có hook, plugin hay MCP nào được cài.
+Bộ kit không cài đặt hook, plugin hay máy chủ MCP.
+
+## Yêu cầu
+
+- Windows 10 hoặc 11
+- PowerShell 5.1 trở lên (có sẵn trên Windows)
+- Google Antigravity IDE, App hoặc CLI `agy`
 
 ## Cài đặt
 
-Cần Windows 10/11 và PowerShell 5.1 (có sẵn). Mở PowerShell **bình thường**, không phải "Run as administrator".
+Chạy các lệnh sau trong cửa sổ PowerShell thông thường. Trình cài đặt từ chối chạy với quyền quản trị viên.
 
 ```powershell
-# 1. Xem trước, không ghi gì
+git clone https://github.com/nhatminh104/antigravity-kit.git
+cd antigravity-kit
+
+# 1. Xem trước các thay đổi (không ghi dữ liệu)
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 
-# 2. Cài thật (tự sao lưu trước)
+# 2. Cài đặt (tự động sao lưu trước khi ghi)
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Apply
 ```
 
-Thêm `-LinkSkillsForIde` nếu bạn cài skill bằng `npx skills add`. Các skill đó nằm ở `~/.agents/skills`, nơi IDE không đọc.
+| Tham số | Tác dụng |
+|---|---|
+| `-Apply` | Áp dụng thay đổi. Nếu không có tham số này, trình cài đặt chỉ hiển thị kế hoạch. |
+| `-LinkSkillsForIde` | Liên kết các skill trong `~/.agents/skills` (nơi `npx skills add` cài đặt) để IDE có thể sử dụng. |
 
-**Sau khi cài:**
-1. Khởi động lại Antigravity và các phiên `agy` đang mở.
-2. Trong IDE/App, chọn **Terminal command auto execution → Request Review**. IDE không có file cài đặt nên script không làm thay được.
-3. Mở `agy`, nhìn góc dưới bên phải. Nếu thấy chữ `auto` thì nó vẫn đang tự duyệt lệnh: bấm Shift+Tab để đổi.
+### Thiết lập sau khi cài đặt
 
-**Nâng cấp:** chạy lại lệnh cài. Những gì bản mới không còn dùng sẽ được dọn. Các khoá an toàn (`agentMode`, `toolPermission`, `allowNonWorkspaceAccess`) được đặt lại theo bộ kit.
+1. Khởi động lại Antigravity và mọi phiên `agy` đang chạy.
+2. Trong IDE hoặc App, đặt **Terminal command auto execution** thành **Request Review**. Thiết lập này chỉ có trong giao diện nên cần thực hiện thủ công.
+3. Mở `agy` và kiểm tra góc dưới bên phải. Nếu hiển thị `auto`, nhấn Shift+Tab để chuyển sang chế độ khác, vì chế độ này tự động phê duyệt một số lệnh.
 
-**Gỡ:**
+## Nâng cấp và gỡ cài đặt
+
+**Nâng cấp:** cập nhật mã nguồn rồi chạy lại lệnh cài đặt. Các thành phần không còn thuộc phiên bản mới sẽ được gỡ bỏ. Những khoá an toàn `agentMode`, `toolPermission` và `allowNonWorkspaceAccess` được đặt lại theo cấu hình của bộ kit.
+
+**Gỡ cài đặt:**
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1          # xem trước
-powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1 -Apply
+powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1 -Apply   # gỡ cài đặt
 ```
-Những gì bạn tự thêm hoặc tự đổi được giữ lại. Bản sao lưu nằm ở `~/.gemini/agsetup-backups`.
 
-## Gặp việc gì, dùng gì
+Trình gỡ cài đặt chỉ loại bỏ các thành phần do bộ kit tạo ra và giữ nguyên những thiết lập do người dùng bổ sung hoặc thay đổi. Các bản sao lưu được lưu tại `~/.gemini/agsetup-backups`.
 
-| Tình huống | Dùng |
+## Hướng dẫn sử dụng
+
+Các rule được áp dụng tự động. Những lệnh dưới đây được gọi khi cần.
+
+| Tình huống | Thao tác |
 |---|---|
-| Bắt đầu một dự án | Chép `templates/project/AGENTS.md` vào gốc dự án và điền lệnh thật |
-| Dự án đã có `CLAUDE.md` | Tạo `AGENTS.md` ở gốc, chỉ cần một dòng `@[Project rules](./CLAUDE.md)` |
-| Yêu cầu còn mơ hồ, việc lớn | `/plan` |
-| Sắp commit | `/ponytail-review` |
-| Nhận một repo mới | `/ponytail-audit` |
-| Sửa giao diện | `/browser` để AI tự xem kết quả |
-| Chat dài | `/compact <điều cần giữ>` |
-| AI đi sai hướng | Esc rồi `/rewind` |
-| Muốn cài skill, plugin, MCP lạ | `/vet-extension <url>` **trước khi** cài |
+| Thiết lập dự án mới | Sao chép `templates/project/AGENTS.md` vào thư mục gốc và điền các lệnh thực tế |
+| Dự án đã có `CLAUDE.md` | Tạo `AGENTS.md` tại thư mục gốc với nội dung `@[Project rules](./CLAUDE.md)` |
+| Yêu cầu lớn hoặc chưa rõ ràng | `/plan` |
+| Rà soát thay đổi trước khi commit | `/ponytail-review` |
+| Đánh giá tổng thể một kho mã nguồn | `/ponytail-audit` |
+| Kiểm tra thay đổi giao diện | `/browser` |
+| Thu gọn hội thoại dài | `/compact <nội dung cần giữ>` |
+| Quay lại khi agent đi sai hướng | Nhấn Esc, sau đó dùng `/rewind` |
+| Đánh giá skill, plugin hoặc MCP của bên thứ ba | `/vet-extension <url>` trước khi cài đặt |
 
-Thêm: [thói quen tiết kiệm token](docs/THOI-QUEN-TOKEN.md) · [Antigravity đọc cấu hình từ đâu](docs/PHAN-TICH.md) · [thêm MCP](mcp/README.md)
+## Mô hình an toàn
 
-## An toàn
+**Trình cài đặt** chỉ ghi dữ liệu trong `~/.gemini`. Quá trình dừng lại trước khi thay đổi bất kỳ tệp nào nếu phát hiện quyền quản trị viên, đường dẫn nằm ngoài `~/.gemini` hoặc tệp cấu hình không hợp lệ.
 
-Script chỉ ghi trong `~/.gemini`. Nó dừng ngay, không thay đổi gì, nếu: chạy bằng quyền admin, đường dẫn dẫn ra ngoài `~/.gemini`, hoặc file cấu hình hiện có bị hỏng.
+**Agent** được giới hạn bởi ba lớp, xếp theo mức độ tin cậy giảm dần:
 
-Với AI, có ba lớp, xếp theo độ chắc chắn:
-1. **Windows.** Không mở Antigravity bằng quyền admin thì Windows tự chặn việc sửa hầu hết file hệ thống. Cũng đừng mở nó từ `C:\Windows\System32`; hãy mở từ thư mục dự án.
-2. **Bạn đọc lệnh trước khi duyệt.** Đừng bật `Always Proceed` hay `Turbo`.
-3. **Rule và danh sách `deny`.** Rule chỉ là lời dặn. `deny` chặn các cách viết quen thuộc (`diskpart`, `reg add`, xoá ổ đĩa, ghi vào `C:\Windows`, force push, tải mã về chạy ngay), nhưng lệnh viết kiểu khác có thể lọt, và nó chỉ có ở CLI.
+1. **Phân quyền của Windows.** Khi Antigravity chạy không có quyền quản trị viên, Windows ngăn việc sửa đổi hầu hết tệp hệ thống. Nên mở Antigravity từ thư mục dự án, không mở từ `C:\Windows\System32`.
+2. **Phê duyệt của người dùng.** Cần đọc kỹ từng lệnh trước khi phê duyệt và không bật `Always Proceed` hoặc `Turbo`.
+3. **Rule và danh sách `deny`.** Danh sách này từ chối các dạng phổ biến của những thao tác như quản lý phân vùng, sửa registry, xoá ổ đĩa, ghi vào thư mục hệ thống, force push và thực thi mã tải trực tiếp từ Internet.
+
+> [!IMPORTANT]
+> Rule là chỉ dẫn, không phải cơ chế cưỡng chế. Danh sách `deny` chỉ áp dụng cho CLI và có thể không nhận diện được các biến thể lệnh khác. Hai cơ chế này không thay thế việc phê duyệt của người dùng.
 
 ## Kiểm thử
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tests\test-permissions.ps1
-powershell -ExecutionPolicy Bypass -File .\tests\test-install.ps1     # chạy trong thư mục tạm
+powershell -ExecutionPolicy Bypass -File .\tests\test-install.ps1
 ```
 
-`test-permissions.ps1` mô phỏng cách Antigravity khớp luật theo tài liệu, không chạy chính `agy`.
+- `test-permissions.ps1` mô phỏng cơ chế đối chiếu quyền theo tài liệu của Antigravity và không chạy trực tiếp `agy`.
+- `test-install.ps1` kiểm tra quy trình cài đặt, nâng cấp và gỡ cài đặt trong thư mục tạm, không tác động đến cấu hình hiện có.
+
+## Tài liệu
+
+- [Cấu hình Antigravity: vị trí và lưu ý](docs/PHAN-TICH.md)
+- [Thực hành sử dụng hiệu quả và tiết kiệm token](docs/THOI-QUEN-TOKEN.md)
+- [Hướng dẫn bổ sung MCP](mcp/README.md)
+- [Nguồn bên thứ ba đã kiểm duyệt](vetted/SOURCES.md)
 
 ## Ghi công
 
-- [Ponytail](https://github.com/DietrichGebert/ponytail) của Dietrich Gebert (MIT), ghim tại commit `c018488`. [Giấy phép](skills/ponytail/LICENSE).
-- [mattpocock/skills](https://github.com/mattpocock/skills): tương thích qua `-LinkSkillsForIde`, không phân phối lại.
+- [Ponytail](https://github.com/DietrichGebert/ponytail) của Dietrich Gebert, phát hành theo [giấy phép MIT](skills/ponytail/LICENSE), cố định tại commit `c018488`.
+- [mattpocock/skills](https://github.com/mattpocock/skills): tương thích thông qua `-LinkSkillsForIde`, không được phân phối lại trong kho mã nguồn này.
